@@ -72,7 +72,7 @@ systemctl --user enable --now pit-garage
 sleep 3
 systemctl --user --no-pager --lines=8 status pit-garage || true
 curl -fsS "http://127.0.0.1:$PORT/api/me" && echo && echo "Garage is answering."
-echo "Dashboard still up: $(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/)"
+echo "Dashboard still up: $(curl -s -o /dev/null -w '%{http_code}' http://192.168.12.162:8765/)"
 echo "Home Wi-Fi link:  http://192.168.12.162:$PORT"
 echo "Tailscale link:   http://100.82.37.74:$PORT"
 [ -f "$DATA/FIRST_INVITE.txt" ] && echo "Matt's first sign-in code: $(cat "$DATA/FIRST_INVITE.txt")"

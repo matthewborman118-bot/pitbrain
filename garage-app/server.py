@@ -110,9 +110,14 @@ def setup():
     con = db()
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
-    cols = [r[1] for r in con.execute("PRAGMA table_info(invites)")]
-    if "member_id" not in cols:  # older database: add "sign in on another phone" codes
-        con.execute("ALTER TABLE invites ADD COLUMN member_id INTEGER")
+    # add columns that newer versions need to an older database
+    for table, col, typ in (("invites", "member_id", "INTEGER"), ("cars", "upload_key", "TEXT"),
+                            ("scores", "ext_id", "TEXT"), ("scores", "synced", "INTEGER"),
+                            ("members", "last_seen", "INTEGER")):
+        cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
+        if col not in cols:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS scores_ext ON scores(car_id, ext_id)")
     has_members = con.execute("SELECT COUNT(*) FROM members").fetchone()[0]
     has_admin_invite = con.execute(
         "SELECT code FROM invites WHERE is_admin=1 AND used_by IS NULL").fetchone()
@@ -410,14 +415,71 @@ class Handler(BaseHTTPRequestHandler):
                 ck += "; Secure"
             return self.send_json({"ok": True}, 200, {"Set-Cookie": ck})
 
+        # --- runs sent automatically by a car / the race laptop (no phone needed) ---
+        if p == "/car-upload" and method == "POST":
+            key = self.headers.get("X-Car-Key", "")
+            car = con.execute("SELECT * FROM cars WHERE upload_key=?", (key,)).fetchone() if len(key) >= 20 else None
+            if not car:
+                raise ApiError(403, "Unknown car key")
+            self.need_space()
+            b = self.json_body()
+            kind = b.get("kind")
+            if kind not in KINDS:
+                raise ApiError(400, "Unknown kind")
+            ext = clean(b.get("run_id"), 60)
+            if not ext:
+                raise ApiError(400, "run_id needed")
+            if con.execute("SELECT 1 FROM scores WHERE car_id=? AND ext_id=?", (car["id"], ext)).fetchone():
+                return self.send_json({"ok": True, "duplicate": True})
+            try:
+                value = round(float(b.get("value")), 2)
+            except (TypeError, ValueError):
+                raise ApiError(400, "Bad value")
+            if not (0 < value <= KINDS[kind]["max"]):
+                raise ApiError(400, "Value out of range")
+            when = int(b.get("when") or now())
+            when = min(max(when, now() - 400 * 86400), now())
+            log_text = b.get("log_text") or ""
+            graph = log_file = None
+            if log_text:
+                if len(log_text.encode()) > MAX_LOG:
+                    raise ApiError(413, "Log too big")
+                graph = graph_from_log(log_text)
+                if when > now() - LOG_DAYS * 86400:
+                    log_file = save_log(f"score-{car['id']}", log_text)
+            prev = con.execute("SELECT MAX(value) FROM scores WHERE car_id=? AND kind=?", (car["id"], kind)).fetchone()[0]
+            cur = con.execute("INSERT INTO scores(car_id,member_id,kind,value,note,graph,log_file,log_name,created,ext_id,synced) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                              (car["id"], car["member_id"], kind, value, clean(b.get("note"), 200),
+                               json.dumps(graph) if graph else None, log_file, ext, when, ext, now()))
+            pb = prev is None or value > prev
+            # feed: only personal bests and real rides (1 s+), never old back-filled runs
+            if not b.get("quiet") and (pb or (kind == "wheelie" and value >= 1.0) or kind != "wheelie"):
+                con.execute("INSERT INTO posts(member_id,car_id,kind,score_id,text,created) VALUES(?,?,?,?,?,?)",
+                            (car["member_id"], car["id"], "score", cur.lastrowid, "PB" if pb else "", when))
+            con.commit()
+            return self.send_json({"ok": True, "id": cur.lastrowid, "personal_best": pb})
+
         me = self.me(con, required=(p != "/me"))
         if p == "/me":
             if not me:
                 return self.send_json({"signed_in": False, "kinds": KINDS})
             cars = rows(con.execute("SELECT * FROM cars WHERE member_id=? ORDER BY id", (me["id"],)))
+            since = me.get("last_seen") or 0
+            synced = rows(con.execute("""SELECT c.name car, COUNT(*) n, MAX(s.value) best FROM scores s
+                JOIN cars c ON c.id=s.car_id WHERE c.member_id=? AND s.synced>=? GROUP BY c.id""", (me["id"], since)))
+            con.execute("UPDATE members SET last_seen=? WHERE id=?", (now(), me["id"]))
+            con.commit()
             return self.send_json({"signed_in": True, "id": me["id"], "name": me["name"],
                                    "is_admin": bool(me["is_admin"]), "founder_no": me["founder_no"],
-                                   "cars": cars, "kinds": KINDS})
+                                   "cars": cars, "kinds": KINDS, "synced": synced if since else []})
+
+        m = re.fullmatch(r"/cars/(\d+)/key", p)
+        if m and method == "POST":
+            car = self.own_car(con, me, int(m.group(1)))
+            key = secrets.token_urlsafe(24)
+            con.execute("UPDATE cars SET upload_key=? WHERE id=?", (key, car["id"]))
+            con.commit()
+            return self.send_json({"ok": True, "key": key})
 
         if p == "/device-code" and method == "POST":
             code = make_code()
@@ -463,8 +525,10 @@ class Handler(BaseHTTPRequestHandler):
                 r = con.execute("SELECT MAX(value) v, COUNT(*) n FROM scores WHERE car_id=? AND kind=?", (cid, k)).fetchone()
                 best[k] = {"best": r["v"], "count": r["n"]}
             photos = rows(con.execute("SELECT id FROM photos WHERE car_id=? ORDER BY id DESC", (cid,)))
-            recent = rows(con.execute("SELECT id,kind,value,note,created,graph IS NOT NULL AS has_graph FROM scores WHERE car_id=? ORDER BY id DESC LIMIT 20", (cid,)))
-            return self.send_json({"car": dict(car), "best": best, "photos": photos, "recent": recent,
+            recent = rows(con.execute("SELECT id,kind,value,note,created,graph IS NOT NULL AS has_graph FROM scores WHERE car_id=? ORDER BY created DESC, id DESC LIMIT 20", (cid,)))
+            car = dict(car)
+            car["auto_sync"] = bool(car.pop("upload_key", None))
+            return self.send_json({"car": car, "best": best, "photos": photos, "recent": recent,
                                    "mine": car["member_id"] == me["id"]})
 
         if m and method == "DELETE":
@@ -608,7 +672,7 @@ class Handler(BaseHTTPRequestHandler):
                 args.append(before)
             feed = rows(con.execute(f"""
                 SELECT p.*, m.name driver, c.name car, c.model car_model,
-                       s.kind score_kind, s.value score_value, s.note score_note, s.graph,
+                       s.kind score_kind, s.value score_value, s.note score_note, s.graph, s.ext_id IS NOT NULL AS from_car,
                        (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) likes,
                        (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id AND l.member_id=?) liked,
                        (SELECT COUNT(*) FROM comments x WHERE x.post_id=p.id) n_comments

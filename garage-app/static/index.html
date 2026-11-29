@@ -96,6 +96,7 @@ nav.tabs a.on{color:var(--accent)}
 .sheet{background:#151a17;width:100%;max-width:560px;border-radius:20px 20px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));max-height:92vh;overflow-y:auto}
 .sheet .bar{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 14px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));background:var(--text);color:#0f1311;padding:12px 18px;border-radius:12px;font-weight:600;font-size:14px;z-index:30;max-width:90vw;text-align:center}
+.syncbar{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:40;background:#1f3527;border:1px solid var(--good);color:var(--text);padding:12px 18px;border-radius:12px;font-weight:600;font-size:14px;max-width:92vw;text-align:center}
 .empty{text-align:center;color:var(--muted);padding:40px 10px;font-size:14px}
 .comments{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--card2);padding-top:10px}
 .comments .c{font-size:13px}
@@ -274,8 +275,8 @@ async function viewFeed() {
 function postCard(p) {
   const head = h("div", { class: "row" }, avatar(p.driver, p.member_id),
     h("div", { class: "grow" }, h("div", { class: "name" }, p.driver + (p.car ? " · " + p.car : "")),
-      h("div", { class: "sub" }, (p.kind === "score" ? "Logged a run" : "Build post") + " · " + ago(p.created))),
-    p.kind === "score" ? (p.graph ? h("span", { class: "badge good" }, "LOG ATTACHED") : h("span", { class: "badge plain" }, "TYPED IN")) : null);
+      h("div", { class: "sub" }, (p.kind === "score" ? (p.from_car ? "Sent by the car" : "Logged a run") : "Build post") + " · " + ago(p.created))),
+    p.kind === "score" ? (p.from_car ? h("span", { class: "badge good" }, "FROM THE CAR") : p.graph ? h("span", { class: "badge good" }, "LOG ATTACHED") : h("span", { class: "badge plain" }, "TYPED IN")) : null);
   const body = [];
   if (p.kind === "score") {
     const label = (p.text === "PB" ? "New personal best · " : "") + (KINDS[p.score_kind]?.label || p.score_kind);
@@ -415,7 +416,8 @@ async function viewCar(id) {
     h("div", { style: "padding:12px 16px 16px;display:flex;flex-direction:column;gap:6px" },
       h("div", { class: "row" }, h("h2", { class: "grow", style: "font-size:26px" }, c.name),
         d.mine ? h("button", { class: "btn sm ghost", onclick: () => viewCarForm(c) }, "Edit") : null),
-      h("div", { class: "sub", style: "font-size:13px" }, c.owner + (details ? " · " + details : ""))));
+      h("div", { class: "sub", style: "font-size:13px" }, c.owner + (details ? " · " + details : "")),
+      c.auto_sync ? h("div", {}, h("span", { class: "badge good" }, "AUTO-SYNC ON")) : null));
   const b = d.best;
   const stats = h("section", { class: "grid2", style: "margin-bottom:14px" },
     statBox("Best wheelie", fmt("wheelie", b.wheelie.best)),
@@ -502,7 +504,7 @@ async function viewRanks() {
         h("span", { class: "n" }, String(i + 4)), h("a", { href: "#car/" + row.car_id, class: "grow", style: "color:var(--text);font-size:14px" }, row.driver + " · " + row.car),
         h("span", { class: "v" }, fmt(rankKind, row.value))))) : null,
       h("div", { class: "note" }, svg(ICON.shield),
-        h("div", {}, "Runs with a car log attached show ", h("b", {}, "LOG ATTACHED"), " and a nose-angle graph. In this test version you can also type a time in. Later the board will send times by itself."))].filter(Boolean));
+        h("div", {}, "Runs marked ", h("b", {}, "FROM THE CAR"), " were sent by the car itself, with its nose-angle graph. ", h("b", {}, "LOG ATTACHED"), " means a car log was added by hand, and ", h("b", {}, "TYPED IN"), " means the time was typed."))].filter(Boolean));
   } catch (e) { box.replaceChildren(h("div", { class: "empty" }, e.message)); }
 }
 
@@ -622,6 +624,11 @@ async function boot() {
   }
   if (ME && !location.hash) location.hash = ME.cars.length ? "#feed" : "#car";
   route();
+  if (ME && ME.synced && ME.synced.length) {
+    const msg = ME.synced.map(x => "Synced " + x.n + (x.n === 1 ? " run" : " runs") + " from " + x.car).join(" · ");
+    const bar = h("div", { class: "syncbar", role: "status" }, "✓ " + msg);
+    document.body.append(bar); setTimeout(() => bar.remove(), 6000);
+  }
 }
 window.addEventListener("hashchange", route);
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});

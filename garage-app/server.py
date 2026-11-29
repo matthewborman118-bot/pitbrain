@@ -33,7 +33,8 @@ PHOTOS_PER_CAR = 20
 MAX_LOG = 512_000               # one wheelie / ride log file
 LOG_DAYS = 90                   # raw logs deleted after this
 FREE_HISTORY_DAYS = 7           # (not enforced while testing: everyone is Pit Crew)
-MIN_FREE_DISK = 1_000_000_000   # refuse uploads if USB has < 1 GB free
+MIN_FREE_DISK = int(os.environ.get("GARAGE_MIN_FREE", 12_000_000_000))  # drive must keep >= ~10 GB free
+MAX_GARAGE_BYTES = int(os.environ.get("GARAGE_MAX_BYTES", 5_000_000_000))  # whole Garage folder cap
 MAX_CARS = 6
 MAX_TEXT = 500
 
@@ -130,6 +131,16 @@ def disk_free():
         return shutil.disk_usage(DATA).free
     except OSError:
         return 0
+
+
+_size_cache = [0, 0]
+
+
+def garage_bytes():
+    # re-measure at most every 10 minutes (walking the folder is slow on a Pi 3)
+    if time.time() - _size_cache[0] > 600:
+        _size_cache[:] = [time.time(), folder_bytes(DATA)]
+    return _size_cache[1]
 
 
 def folder_bytes(path):
@@ -307,7 +318,7 @@ class Handler(BaseHTTPRequestHandler):
         return dict(car)
 
     def need_space(self):
-        if disk_free() < MIN_FREE_DISK:
+        if disk_free() < MIN_FREE_DISK or garage_bytes() > MAX_GARAGE_BYTES:
             raise ApiError(507, "The garage drive is almost full. Tell Matt.")
 
     # ---- routing ----
@@ -738,6 +749,19 @@ def main():
     if need and not os.path.ismount(need):
         # Never fall back to the SD card: wait for the USB drive instead.
         print(f"USB drive not mounted at {need} - not starting.", flush=True)
+        sys.exit(1)
+    uuid = os.environ.get("GARAGE_REQUIRE_UUID")
+    if need and uuid:
+        try:
+            dev = os.stat(os.path.realpath("/dev/disk/by-uuid/" + uuid)).st_rdev
+            ok = os.stat(need).st_dev == dev
+        except OSError:
+            ok = False
+        if not ok:
+            print(f"{need} is not the drive with UUID {uuid} - not starting.", flush=True)
+            sys.exit(1)
+    if need and not os.path.realpath(DATA).startswith(os.path.realpath(need) + os.sep):
+        print("GARAGE_DATA must be inside the required drive - not starting.", flush=True)
         sys.exit(1)
     setup()
     threading.Thread(target=housekeeping, daemon=True).start()

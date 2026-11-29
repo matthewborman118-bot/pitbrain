@@ -5,28 +5,28 @@ and keeps everything on the Pi's USB drive. No cloud, no monthly cost.
 
 - `server.py`: the whole server. Python 3 standard library only, nothing to install.
 - `static/`: the phone page (feed, my car, leaderboards, me), icons and app manifest.
-- `install.sh`: run on the Pi with `sudo ./install.sh`. Mounts the USB drive at
-  `/mnt/garage-usb` on every boot (never formats it), installs to `/opt/pit-garage`,
-  and runs it as the `pit-garage` service on port 8080.
+- `install.sh`: for Matt's Pi "networkpi". `./install.sh check` only looks; `./install.sh install`
+  installs. No sudo. Data goes in ONE folder on the Media drive (`/srv/storage/media/PitBrainGarage`,
+  found by UUID), code in `~/pit-garage`, user service `pit-garage` on port 8090.
+  The server refuses to start unless the Media drive (by UUID) is mounted.
 
-## What's stored (on the USB drive, `/mnt/garage-usb/garage-data`)
+## What's stored (`/srv/storage/media/PitBrainGarage`)
 - `garage.db`: members, cars, runs, posts, likes, comments, help requests
 - `photos/`: shrunk to ~300 KB on the phone, max 20 per car
 - `logs/`: wheelie/ride logs (max 512 KB each), deleted after 90 days; help logs deleted when marked done
 - `backups/`: copy of the database every day, last 7 kept
-- Uploads stop if the drive has less than 1 GB free. No video is stored, only links.
+- Uploads stop if the Media drive gets under ~12 GB free or the Garage folder passes 5 GB. No video is stored, only links.
 
 ## Sign-in
 No passwords. The first start prints Matt's admin code (also in `FIRST_INVITE.txt`).
 Matt makes a one-time code for each tester on the Me tab and shares the link.
 
 ## Handy commands on the Pi
-    sudo systemctl status pit-garage      # is it running?
-    sudo journalctl -u pit-garage -n 50   # recent log
-    sudo systemctl restart pit-garage     # restart after an update
+    systemctl --user status pit-garage      # is it running?
+    journalctl --user -u pit-garage -n 50   # recent log
+    systemctl --user restart pit-garage     # restart after an update
 
 ## Outside the house (Dan)
-Tailscale Funnel gives a free https link without opening the router:
-    curl -fsSL https://tailscale.com/install.sh | sh
-    sudo tailscale up            # sign in once with a free account
-    sudo tailscale funnel --bg 8080
+Private only, no port forwarding, nothing public. Dan installs the Tailscale app and Matt
+shares just this Pi with him from the Tailscale admin page (Share). Dan then opens
+http://100.82.37.74:8090 from anywhere.

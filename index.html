@@ -181,6 +181,10 @@ section{padding-block:clamp(56px,9vw,110px)}
 
 /* specs */
 .two{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:start}
+.topview{margin:0 0 18px}.topview img{display:block;width:100%;max-width:440px;height:auto;filter:drop-shadow(0 18px 30px rgba(0,0,0,.6))}.topview figcaption{font-size:.85rem;color:var(--dim);margin-top:8px;max-width:440px}
+#case{background:radial-gradient(ellipse at 50% 60%,rgba(255,176,31,.08),transparent 60%),var(--bg)}
+.casegrid{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center;margin-top:10px}.casegrid figure{margin:0}.casegrid img{display:block;width:100%;height:auto;filter:drop-shadow(0 24px 36px rgba(0,0,0,.7))}.casegrid figcaption{font:700 .9rem var(--body);color:var(--muted);margin-top:8px;text-align:center}
+@media (max-width:720px){.casegrid{grid-template-columns:1fr}}
 .tablebox{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.97rem}
 th,td{text-align:left;padding:12px 0;border-bottom:1px solid var(--line);vertical-align:top}
@@ -329,6 +333,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
               <li>One of the first boards made, numbered #003 to #005</li>
               <li>12 addressable LEDs, wired to fit your car</li>
               <li>Harness and the battery adapter you need</li>
+              <li>3D-printed sealed case, made for your car</li>
               <li>Your name on the Founders wall</li>
               <li>Pit Crew: first look at new features and a Founder badge on your phone page</li>
               <li>Ships within 3 months of the board order, or full refund</li>
@@ -549,6 +554,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
   <div class="wrap two">
     <div>
       <div class="head"><p class="eyebrow">Specs</p><h2>The board</h2></div>
+      <figure class="topview"><img src="board-top.webp" width="1000" height="993" loading="lazy" alt="Pit Brain Pro Stock board seen straight down: yellow XT30 battery plug and two 3-pin light plugs on the right, 6-pin harness and 5-pin balance plugs along the bottom, USB-C and two small sensor plugs on the left, 4-pin plug at the top"><figcaption>Straight down. Battery and light plugs on the right, harness and balance plugs along the bottom, USB-C and sensor plugs on the left.</figcaption></figure>
       <div class="tablebox"><table>
         <tr><th>Size</th><td>2.40 × 2.40 in, 4-layer, factory assembled</td></tr>
         <tr><th>Brain</th><td>ESP32-WROOM-32E Wi-Fi module (FCC-certified module)</td></tr>
@@ -568,9 +574,25 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
         <li><b>12×</b><span>Addressable LEDs, wired to the spots you send us</span></li>
         <li><b>1×</b><span>Receiver Y harness, plugs pre-fitted</span></li>
         <li><b>1×</b><span>Battery adapter to match your pack</span></li>
+        <li><b>1×</b><span>3D-printed sealed case with your own lid (Founders)</span></li>
         <li><b>1×</b><span>Quick-start card with a QR link to setup videos</span></li>
       </ul>
     </div>
+  </div>
+</section>
+
+<section id="case">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow">Founder kit · included</p>
+      <h2>A 3D-printed case, made for your car</h2>
+      <p class="sub">All three Founder boards come with a case we design and print in our shop, sized to your car and the new 2.40 in board. This is the one we built for Dan's car: tough black PETG with honeycomb walls, a hinged lid with pin locks, a clear window over the lights-on light, and soft TPU seals on the lid, the USB port and the wire hole.</p>
+    </div>
+    <div class="casegrid">
+      <figure><img src="case-a.webp" width="1100" height="909" loading="lazy" alt="Black 3D-printed electronics case with honeycomb sides, hinged lid with engraved name and truck, round clear window and an orange rubber wire seal"><figcaption>Hinged lid with your own engraving and a clear light window</figcaption></figure>
+      <figure><img src="case-b.webp" width="1100" height="739" loading="lazy" alt="The same case from the other side showing two pin locks, an orange rubber USB cover and the orange wire seal"><figcaption>Pin locks, rubber USB cover and wire seal keep water and dirt out</figcaption></figure>
+    </div>
+    <p class="gallery-note">Shown: the case for Dan's car, built for our earlier board. Founder cases get the same build with a lid made for you.</p>
   </div>
 </section>
 
@@ -636,7 +658,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
   <div class="wrap">
     <div class="head"><p class="eyebrow">The fine print</p><h2 style="font-size:clamp(1.8rem,4vw,2.6rem)">Terms</h2></div>
     <ul class="terms">
-      <li><b>Founder kit.</b> Board, harness, 12 LEDs and the adapter for your battery. After paying, email us your car, light spots and battery so we can build it to fit.</li>
+      <li><b>Founder kit.</b> Board, harness, 12 LEDs, the adapter for your battery and a 3D-printed case. After paying, email us your car, light spots and battery so we can build it to fit.</li>
       <li><b>Founder spots.</b> 3 spots at $75, one per person, numbered #003 to #005 in the order paid. A Founder board ships only after it passes our testing. You get a full refund if the first run fails testing and you don't want to wait, or if we can't ship within 3 months of the board order.</li>
       <li><b>Donations.</b> A donation is a gift to the project. It doesn't buy a board, it isn't refunded, and it isn't tax deductible. It keeps your place in line.</li>
       <li><b>Place in line.</b> The list gets first chance to buy from the next run, in the order people joined. Buying is never required.</li>

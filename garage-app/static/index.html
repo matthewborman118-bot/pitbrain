@@ -298,9 +298,11 @@ function postCard(p) {
   const body = [];
   if (p.kind === "score") {
     const what = ({ wheelie: "wheelie", jump: "jump", drive: "drive time" })[p.score_kind] || p.score_kind;
+    const drive = p.score_kind === "drive";
     const label = p.text === "TOP" ? "Took 1st place · longest " + what
-      : p.text === "PB" ? "New personal best " + what
-      : /^M\d+$/.test(p.text || "") ? p.text.slice(1) + "th " + what + "!"
+      : p.text === "PB" ? (drive ? "Longest drive yet" : "New personal best " + what)
+      : /^M\d+$/.test(p.text || "") ? p.text.slice(1) + "th " + (drive ? "drive" : what) + "!"
+      : drive ? "Drive time"
       : (KINDS[p.score_kind]?.label || p.score_kind);
     body.push(h("div", { class: "stat" + (p.text === "TOP" ? " gold" : "") },
       h("div", { class: "label" + (p.text ? " pb" : "") }, label),

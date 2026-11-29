@@ -1,4 +1,4 @@
-"""Send the ECX's saved wheelies to the Pit Brain Garage on networkpi (2026-11-29).
+"""Send saved wheelies (ECX) and race-laptop drive time (any car, e.g. WL989) to the Pit Brain Garage (2026-11-29).
 
 No buttons: wheelie_pull.py already copies every saved wheelie from the car to
 ~/smart-ecx/wheelie_logs/<date>/car<N>-<wheelie>.csv when the car is home on Race.
@@ -47,6 +47,55 @@ def post(url, key, body):
         return json.loads(r.read() or b'{}')
 
 
+LAPS = os.path.join(HOME, 'garage_laps.jsonl')
+SESSION_GAP_S = 600  # 10 minutes without a lap ends a driving session
+
+
+def push_drive_sessions(url, keys, sent):
+    """Race-laptop laps (any car) -> one "drive time" run per driving session, sent once the
+    session is over. Returns how many sessions were handled."""
+    try:
+        laps = [json.loads(l) for l in open(LAPS) if l.strip()]
+    except (OSError, ValueError):
+        return 0
+    by_car = {}
+    for lap in laps:
+        if str(lap.get('car')) in keys and lap.get('secs'):
+            by_car.setdefault(str(lap['car']), []).append(lap)
+    handled = 0
+    for car, items in by_car.items():
+        items.sort(key=lambda l: l['at'])
+        sessions, cur = [], []
+        for lap in items:
+            if cur and lap['at'] - cur[-1]['at'] > SESSION_GAP_S:
+                sessions.append(cur)
+                cur = []
+            cur.append(lap)
+        if cur and time.time() - cur[-1]['at'] > SESSION_GAP_S:
+            sessions.append(cur)  # the last session only once it has finished
+        for ses in sessions:
+            run_id = f"car{car}-drive-{ses[0]['at']}"
+            if run_id in sent:
+                continue
+            minutes = sum(l['secs'] for l in ses) / 60
+            if minutes >= 0.5:
+                best = min(l['secs'] for l in ses)
+                tracks = sorted({l.get('track') or '' for l in ses} - {''})
+                note = f"{len(ses)} laps" + (f" on {', '.join(tracks)}" if tracks else '') + f" · best lap {best:.1f} s"
+                body = {'kind': 'drive', 'run_id': run_id, 'value': round(minutes, 1), 'when': ses[-1]['at'],
+                        'note': note, 'quiet': time.time() - ses[-1]['at'] > QUIET_AFTER_S}
+                try:
+                    post(url, keys[car], body)
+                except urllib.error.HTTPError as exc:
+                    print(f'{run_id}: Garage refused it ({exc.code}); skipping', flush=True)
+                except (urllib.error.URLError, OSError, ValueError) as exc:
+                    print(f'{run_id}: not sent ({exc}); will retry', flush=True)
+                    return handled
+            sent.add(run_id)
+            handled += 1
+    return handled
+
+
 def main():
     try:
         cfg = json.load(open(CONFIG))
@@ -87,11 +136,14 @@ def main():
                     'quiet': time.time() - when > QUIET_AFTER_S}
             try:
                 post(url, keys[car], body)
+            except urllib.error.HTTPError as exc:
+                print(f'{name}: Garage refused it ({exc.code}); skipping', flush=True)  # never blocks newer runs
             except (urllib.error.URLError, OSError, ValueError) as exc:
                 print(f'{name}: not sent ({exc}); will retry', flush=True)
                 break  # Garage away: try again next run, keep order
         sent.add(name)  # too-small wheelies are marked done too, never sent
         done += 1
+    done += push_drive_sessions(url, keys, sent)
     if done:
         with open(SENT + '.part', 'w') as f:
             json.dump(sorted(sent), f)

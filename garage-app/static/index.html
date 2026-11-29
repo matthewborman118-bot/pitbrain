@@ -96,6 +96,13 @@ nav.tabs a.on{color:var(--accent)}
 .sheet{background:#151a17;width:100%;max-width:560px;border-radius:20px 20px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));max-height:92vh;overflow-y:auto}
 .sheet .bar{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 14px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));background:var(--text);color:#0f1311;padding:12px 18px;border-radius:12px;font-weight:600;font-size:14px;z-index:30;max-width:90vw;text-align:center}
+.composer{padding:12px}
+.fakeinput{border:1px solid var(--line);background:#0b0f0d;color:var(--muted);border-radius:999px;height:44px;text-align:left;padding:0 16px;font-size:15px}
+.photobtn{width:44px;height:44px;border-radius:12px;border:0;background:var(--card2);color:var(--good);display:flex;align-items:center;justify-content:center}
+.leaders{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(150px,1fr);gap:10px;overflow-x:auto;margin-bottom:12px;scrollbar-width:none}
+.lead{background:var(--card);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:3px;color:var(--text)}
+.lead .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stat.gold{background:#2c2614;border:1px solid #6b5a2e}
 .syncbar{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top));z-index:40;background:#1f3527;border:1px solid var(--good);color:var(--text);padding:12px 18px;border-radius:12px;font-weight:600;font-size:14px;max-width:92vw;text-align:center}
 .empty{text-align:center;color:var(--muted);padding:40px 10px;font-size:14px}
 .comments{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--card2);padding-top:10px}
@@ -145,6 +152,7 @@ const ICON = {
   heart: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
   chat: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H9l-5 4z"/></svg>',
   shield: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3ccf7a" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>',
+  photo: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/></svg>',
   play: '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#ff8a4c"/></svg>',
 };
 async function api(path, opts = {}) {
@@ -226,7 +234,7 @@ function shell(active, ...content) {
   $app.replaceChildren(
     h("header", { class: "top" }, h("div", { class: "wrap" },
       h("div", { class: "brand" }, svg(ICON.logo), h("div", {}, "PIT BRAIN ", h("span", {}, "GARAGE"))),
-      ME.cars.length ? h("button", { class: "iconbtn", "aria-label": "Log a run or post", onclick: openAdd }, svg(ICON.plus)) : null)),
+      null)),
     h("main", { class: "wrap" }, ...content),
     h("nav", { class: "tabs" }, h("div", { class: "in" },
       ...[["feed", "Feed", ICON.feed], ["car", "My car", ICON.car], ["ranks", "Ranks", ICON.ranks], ["me", "Me", ICON.me]]
@@ -259,14 +267,24 @@ function viewSignin() {
 let feedFilter = "all";
 async function viewFeed() {
   const list = h("div", {}, h("div", { class: "empty" }, "Loading…"));
-  const chips = h("div", { class: "chips" }, ...[["all", "All"], ["wheelie", "Wheelies"], ["jump", "Jumps"], ["builds", "Builds"]].map(([k, l]) =>
+  const chips = h("div", { class: "chips" }, ...[["all", "Everything"], ["scores", "High scores"], ["builds", "Photos & posts"]].map(([k, l]) =>
     h("button", { class: "chip" + (feedFilter === k ? " on" : ""), onclick: () => { feedFilter = k; viewFeed(); } }, l)));
-  shell("feed", chips, list);
+  const composer = ME.cars.length ? h("div", { class: "card composer" },
+    h("div", { class: "row" }, avatar(ME.name, ME.id),
+      h("button", { class: "fakeinput grow", onclick: () => openPost() }, "Post a photo or message"),
+      h("button", { class: "photobtn", "aria-label": "Post a photo", onclick: () => openPost() }, svg(ICON.photo)))) : null;
+  const leaders = h("div", { class: "leaders" });
+  shell("feed", composer, leaders, chips, list);
+  api("/leaders").then(d => {
+    leaders.replaceChildren(...d.leaders.filter(x => x.leader).map(x => h("a", { class: "lead", href: "#ranks" },
+      h("div", { class: "label" }, x.label), h("div", { class: "mid" }, fmt(x.kind, x.leader.value)),
+      h("div", { class: "sub" }, "1st · " + x.leader.driver + " · " + x.leader.car), h("div", { class: "small" }, x.leader.when))));
+  }).catch(() => {});
   try {
     const d = await api("/feed?filter=" + feedFilter);
     if (!d.posts.length) {
       list.replaceChildren(h("div", { class: "empty" },
-        ME.cars.length ? "Nothing here yet. Tap + to log a wheelie or post your build." : "Add your car first on the My car tab, then log your first run."));
+        ME.cars.length ? "Nothing here yet. New high scores show up here by themselves after you drive." : "Add your car first on the My car tab."));
       return;
     }
     list.replaceChildren(...d.posts.map(postCard));
@@ -279,9 +297,13 @@ function postCard(p) {
     p.kind === "score" ? (p.from_car ? h("span", { class: "badge good" }, "FROM THE CAR") : p.graph ? h("span", { class: "badge good" }, "LOG ATTACHED") : h("span", { class: "badge plain" }, "TYPED IN")) : null);
   const body = [];
   if (p.kind === "score") {
-    const label = (p.text === "PB" ? "New personal best · " : "") + (KINDS[p.score_kind]?.label || p.score_kind);
-    body.push(h("div", { class: "stat" },
-      h("div", { class: "label" + (p.text === "PB" ? " pb" : "") }, label),
+    const what = ({ wheelie: "wheelie", jump: "jump", drive: "drive time" })[p.score_kind] || p.score_kind;
+    const label = p.text === "TOP" ? "Took 1st place · longest " + what
+      : p.text === "PB" ? "New personal best " + what
+      : /^M\d+$/.test(p.text || "") ? p.text.slice(1) + "th " + what + "!"
+      : (KINDS[p.score_kind]?.label || p.score_kind);
+    body.push(h("div", { class: "stat" + (p.text === "TOP" ? " gold" : "") },
+      h("div", { class: "label" + (p.text ? " pb" : "") }, label),
       h("div", { class: "big" }, fmt(p.score_kind, p.score_value)),
       graphSvg(p.graph),
       p.score_note ? h("div", { class: "sub" }, p.score_note) : null));
@@ -323,52 +345,7 @@ async function toggleComments(p, box, btn) {
   try { await load(); } catch (e) { box.replaceChildren(h("div", { class: "small" }, e.message)); }
 }
 
-// ---------- add sheet: log a run / post ----------
-function openAdd() {
-  sheet("What's new?", (box, close) => {
-    box.append(
-      h("button", { class: "btn wide", style: "margin-bottom:10px", onclick: () => { close(); openLog("wheelie"); } }, "Log a wheelie"),
-      h("button", { class: "btn wide ghost", style: "margin-bottom:10px", onclick: () => { close(); openLog("jump"); } }, "Log a jump"),
-      h("button", { class: "btn wide ghost", style: "margin-bottom:10px", onclick: () => { close(); openLog("drive"); } }, "Log drive time"),
-      h("button", { class: "btn wide ghost", onclick: () => { close(); openPost(); } }, "Post a photo or build"));
-  });
-}
-function openLog(kind, carId) {
-  sheet("Log a run", (box, close) => {
-    let k = kind;
-    const seg = h("div", { class: "seg" });
-    const valueLbl = h("label", {});
-    const value = h("input", { type: "number", inputmode: "decimal", step: "0.1", min: "0", placeholder: "3.4" });
-    const drawSeg = () => {
-      seg.replaceChildren(...Object.entries(KINDS).map(([key, v]) => h("button", { class: key === k ? "on" : "", onclick: () => { k = key; drawSeg(); } }, ({ wheelie: "Wheelie", jump: "Jump", drive: "Drive time" })[key] || v.label)));
-      valueLbl.textContent = k === "wheelie" ? "Wheelie time (seconds)" : k === "jump" ? "Time in the air (seconds)" : "Drive time (minutes)";
-      value.placeholder = k === "drive" ? "20" : k === "jump" ? "0.8" : "3.4";
-    };
-    drawSeg();
-    value.id = "val";
-    valueLbl.setAttribute("for", "val");
-    const car = carSelect(carId || ME.cars[0]?.id);
-    const note = h("input", { placeholder: "e.g. from a stop, 8.2 V, new tires", maxlength: 200 });
-    const file = h("input", { type: "file", accept: ".csv,.txt,.log,text/csv,text/plain" });
-    const go = h("button", { class: "btn wide", onclick: async () => {
-      go.disabled = true;
-      try {
-        let log_text = "", log_name = "";
-        if (file.files[0]) {
-          if (file.files[0].size > 512000) throw new Error("That log file is too big (512 KB max).");
-          log_text = await readText(file.files[0]); log_name = file.files[0].name;
-        }
-        const r = await api("/scores", { method: "POST", json: { car_id: +car.value, kind: k, value: value.value, note: note.value, log_text, log_name } });
-        close();
-        toast(r.personal_best ? "New personal best!" : "Saved");
-        location.hash = "#feed"; route();
-      } catch (e) { toast(e.message); go.disabled = false; }
-    } }, "Save run");
-    box.append(seg, field("Car", car), h("div", { class: "field" }, valueLbl, value), field("Notes (optional)", note),
-      field("Log file from the car (optional)", file, "On the car's page, tap Download on your saved wheelies, then pick that file here. It adds the nose-angle graph."),
-      go);
-  });
-}
+// ---------- post a photo or message ----------
 function openPost(carId) {
   sheet("Post to the garage", (box, close) => {
     const car = carSelect(carId || ME.cars[0]?.id);
@@ -421,15 +398,14 @@ async function viewCar(id) {
   const b = d.best;
   const stats = h("section", { class: "grid2", style: "margin-bottom:14px" },
     statBox("Best wheelie", fmt("wheelie", b.wheelie.best)),
-    statBox("Wheelies logged", b.wheelie.count),
+    statBox("Wheelies", b.wheelie.count),
     statBox("Biggest jump", fmt("jump", b.jump.best)),
-    statBox("Runs logged", b.wheelie.count + b.jump.count + b.drive.count));
+    statBox("Jumps", b.jump.count));
   const parts = [top, stats];
   if (c.upgrades) parts.push(h("section", { class: "card" }, h("div", { class: "name" }, "Upgrades on this car"),
     h("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, ...c.upgrades.split(",").map(s => s.trim()).filter(Boolean).map(s => h("span", { class: "tag" }, s)))));
-  if (d.mine) parts.push(h("div", { class: "grid2", style: "margin-bottom:14px" },
-    h("button", { class: "btn", onclick: () => openLog("wheelie", c.id) }, "Log a run"),
-    h("button", { class: "btn ghost", onclick: () => openPost(c.id) }, "Post")));
+  if (d.mine) parts.push(h("button", { class: "btn wide ghost", style: "margin-bottom:14px", onclick: () => openPost(c.id) }, "Post a photo or message about this car"));
+  if (d.mine && !c.auto_sync) parts.push(h("div", { class: "note" }, "Runs from this car will show up here by themselves once its board can send them. Nothing to type in."));
   // photos
   const thumbs = h("div", { class: "thumbs" }, ...d.photos.map(ph => h("div", { class: "t" },
     h("img", { src: "/photos/" + ph.id + ".jpg", alt: "Photo of " + c.name, loading: "lazy" }),

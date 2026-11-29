@@ -448,14 +448,25 @@ class Handler(BaseHTTPRequestHandler):
                 if when > now() - LOG_DAYS * 86400:
                     log_file = save_log(f"score-{car['id']}", log_text)
             prev = con.execute("SELECT MAX(value) FROM scores WHERE car_id=? AND kind=?", (car["id"], kind)).fetchone()[0]
+            top_before = con.execute("SELECT MAX(value) FROM scores WHERE kind=?", (kind,)).fetchone()[0]
             cur = con.execute("INSERT INTO scores(car_id,member_id,kind,value,note,graph,log_file,log_name,created,ext_id,synced) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                               (car["id"], car["member_id"], kind, value, clean(b.get("note"), 200),
                                json.dumps(graph) if graph else None, log_file, ext, when, ext, now()))
             pb = prev is None or value > prev
-            # feed: only personal bests and real rides (1 s+), never old back-filled runs
-            if not b.get("quiet") and (pb or (kind == "wheelie" and value >= 1.0) or kind != "wheelie"):
+            n = con.execute("SELECT COUNT(*) FROM scores WHERE car_id=? AND kind=?", (car["id"], kind)).fetchone()[0]
+            # Highlight label: took 1st place > personal best > milestone (10th, 25th, 50th... run)
+            if top_before is not None and value > top_before and kind != "drive":
+                tag = "TOP"
+            elif pb:
+                tag = "PB"
+            elif n in (10, 25, 50, 100, 250, 500, 1000):
+                tag = f"M{n}"
+            else:
+                tag = ""
+            # feed: highlights and real rides (1 s+); old back-filled runs stay off the feed
+            if not b.get("quiet") and (tag or (kind == "wheelie" and value >= 1.0) or kind == "jump"):
                 con.execute("INSERT INTO posts(member_id,car_id,kind,score_id,text,created) VALUES(?,?,?,?,?,?)",
-                            (car["member_id"], car["id"], "score", cur.lastrowid, "PB" if pb else "", when))
+                            (car["member_id"], car["id"], "score", cur.lastrowid, tag, when))
             con.commit()
             return self.send_json({"ok": True, "id": cur.lastrowid, "personal_best": pb})
 
@@ -644,6 +655,22 @@ class Handler(BaseHTTPRequestHandler):
             con.commit()
             return self.send_json({"ok": True})
 
+        if p == "/leaders":
+            out = []
+            week = now() - 7 * 86400
+            for k, v in KINDS.items():
+                agg = "SUM" if k == "drive" else "MAX"
+                best = None
+                for since, label in ((week, "This week"), (0, "All time")):
+                    r = con.execute(f"""SELECT m.name driver, c.name car, c.id car_id, {agg}(s.value) value
+                        FROM scores s JOIN cars c ON c.id=s.car_id JOIN members m ON m.id=s.member_id
+                        WHERE s.kind=? AND s.created>=? GROUP BY c.id ORDER BY value DESC LIMIT 1""", (k, since)).fetchone()
+                    if r:
+                        best = dict(r, when=label)
+                        break
+                out.append({"kind": k, "label": v["label"], "leader": best})
+            return self.send_json({"leaders": out})
+
         if p == "/ranks":
             kind = q.get("kind", "wheelie")
             if kind not in KINDS:
@@ -664,6 +691,8 @@ class Handler(BaseHTTPRequestHandler):
             where, args = "", []
             if flt in KINDS:
                 where, args = "WHERE s.kind=?", [flt]
+            elif flt == "scores":
+                where = "WHERE p.kind='score'"
             elif flt == "builds":
                 where = "WHERE p.kind='build'"
             before = int(q.get("before") or 0)

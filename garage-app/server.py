@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS members(
   is_admin INTEGER DEFAULT 0, founder_no INTEGER, created INTEGER);
 CREATE TABLE IF NOT EXISTS invites(
   code TEXT PRIMARY KEY, name TEXT, is_admin INTEGER DEFAULT 0,
-  created_by INTEGER, used_by INTEGER, created INTEGER);
+  created_by INTEGER, used_by INTEGER, created INTEGER, member_id INTEGER);
 CREATE TABLE IF NOT EXISTS cars(
   id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, name TEXT NOT NULL,
   model TEXT DEFAULT '', board TEXT DEFAULT '', firmware TEXT DEFAULT '',
@@ -110,6 +110,9 @@ def setup():
     con = db()
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(SCHEMA)
+    cols = [r[1] for r in con.execute("PRAGMA table_info(invites)")]
+    if "member_id" not in cols:  # older database: add "sign in on another phone" codes
+        con.execute("ALTER TABLE invites ADD COLUMN member_id INTEGER")
     has_members = con.execute("SELECT COUNT(*) FROM members").fetchone()[0]
     has_admin_invite = con.execute(
         "SELECT code FROM invites WHERE is_admin=1 AND used_by IS NULL").fetchone()
@@ -389,11 +392,18 @@ class Handler(BaseHTTPRequestHandler):
             inv = con.execute("SELECT * FROM invites WHERE code=? AND used_by IS NULL", (code,)).fetchone()
             if not inv:
                 raise ApiError(400, "That code didn't work. Check it with Matt.")
-            name = clean(b.get("name") or inv["name"], 30) or "Driver"
-            tok = secrets.token_urlsafe(32)
-            cur = con.execute("INSERT INTO members(name,token,is_admin,created) VALUES(?,?,?,?)",
-                              (name, tok, inv["is_admin"], now()))
-            con.execute("UPDATE invites SET used_by=? WHERE code=?", (cur.lastrowid, code))
+            if inv["member_id"]:  # a code to sign an existing driver in on another phone/link
+                old = con.execute("SELECT token FROM members WHERE id=?", (inv["member_id"],)).fetchone()
+                if not old:
+                    raise ApiError(400, "That code didn't work. Check it with Matt.")
+                tok = old["token"]
+                con.execute("UPDATE invites SET used_by=? WHERE code=?", (inv["member_id"], code))
+            else:
+                name = clean(b.get("name") or inv["name"], 30) or "Driver"
+                tok = secrets.token_urlsafe(32)
+                cur = con.execute("INSERT INTO members(name,token,is_admin,created) VALUES(?,?,?,?)",
+                                  (name, tok, inv["is_admin"], now()))
+                con.execute("UPDATE invites SET used_by=? WHERE code=?", (cur.lastrowid, code))
             con.commit()
             ck = f"garage={tok}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"
             if self.headers.get("X-Forwarded-Proto") == "https":
@@ -408,6 +418,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"signed_in": True, "id": me["id"], "name": me["name"],
                                    "is_admin": bool(me["is_admin"]), "founder_no": me["founder_no"],
                                    "cars": cars, "kinds": KINDS})
+
+        if p == "/device-code" and method == "POST":
+            code = make_code()
+            con.execute("DELETE FROM invites WHERE member_id=? AND used_by IS NULL", (me["id"],))
+            con.execute("INSERT INTO invites(code,name,is_admin,created_by,created,member_id) VALUES(?,?,?,?,?,?)",
+                        (code, me["name"], me["is_admin"], me["id"], now(), me["id"]))
+            con.commit()
+            return self.send_json({"ok": True, "code": code})
 
         if p == "/signout" and method == "POST":
             return self.send_json({"ok": True}, 200, {"Set-Cookie": "garage=; Path=/; Max-Age=0"})
@@ -686,7 +704,7 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/admin" and method == "GET":
                 return self.send_json({
                     "members": rows(con.execute("SELECT id,name,is_admin,founder_no,created FROM members ORDER BY id")),
-                    "invites": rows(con.execute("SELECT code,name,is_admin,created FROM invites WHERE used_by IS NULL ORDER BY created DESC")),
+                    "invites": rows(con.execute("SELECT code,name,is_admin,created FROM invites WHERE used_by IS NULL AND member_id IS NULL ORDER BY created DESC")),
                     "help": rows(con.execute("""SELECT h.*, m.name driver, c.name car FROM help h
                         JOIN members m ON m.id=h.member_id LEFT JOIN cars c ON c.id=h.car_id ORDER BY h.id DESC LIMIT 50""")),
                     "disk": {"free": disk_free(), "photos": folder_bytes(PHOTO_DIR),

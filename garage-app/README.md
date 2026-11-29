@@ -18,6 +18,7 @@ and keeps everything on the Pi's USB drive. No cloud, no monthly cost.
 - Uploads stop if the Media drive gets under ~12 GB free or the Garage folder passes 5 GB. No video is stored, only links.
 
 ## Sign-in
+Signing in on a new phone or a new link: Me tab > "Get a code", or on the Pi `python3 ~/pit-garage/add-device-code.py Matt`.
 No passwords. The first start prints Matt's admin code (also in `FIRST_INVITE.txt`).
 Matt makes a one-time code for each tester on the Me tab and shares the link.
 

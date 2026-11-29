@@ -62,6 +62,28 @@ section{padding-block:clamp(56px,9vw,110px)}
 
 /* hero */
 .hero{position:relative;min-height:min(92vh,880px);display:grid;align-items:end;overflow:hidden;isolation:isolate;padding-block:120px 64px}
+
+/* lineup */
+#lineup{background:var(--bg)}
+.micro-row{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.micro-row figure{margin:0;border-radius:12px;overflow:hidden;background:var(--panel)}
+.micro-row img{display:block;width:100%;height:auto}
+.lineup{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-top:8px}
+.lu{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px 20px;display:flex;flex-direction:column;gap:10px}
+.lu.now{border-color:var(--amber);box-shadow:0 0 40px rgba(255,176,31,.12)}
+.lu h3{font:900 italic 1.6rem/1 var(--display);text-transform:uppercase}
+.lu .fits{color:#d6dce2;font-size:.98rem}
+.lu ul{margin:0;padding-left:18px;color:var(--muted);font-size:.92rem;display:grid;gap:4px}
+.lu-tag{align-self:flex-start;font:700 .68rem/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:6px 8px;border-radius:4px;background:var(--amber);color:var(--amber-ink)}
+.lu-tag.soon{background:transparent;color:var(--cyan);border:1px solid rgba(47,230,207,.5)}
+.pitch{margin-top:28px;display:grid;grid-template-columns:1.4fr 1fr;gap:24px;align-items:center;background:linear-gradient(120deg,rgba(47,230,207,.08),rgba(255,176,31,.08));border:1px solid var(--line);border-radius:16px;padding:26px}
+.pitch h3{font:900 italic 1.7rem/1.05 var(--display);text-transform:uppercase;margin:6px 0 8px}
+.pitch p:not(.eyebrow){color:var(--muted)}
+.pitch-btns{display:flex;flex-direction:column;gap:10px}
+.pitch-btns .btn{text-align:center}
+@media (max-width:980px){.lineup{grid-template-columns:1fr 1fr}}
+@media (max-width:720px){.pitch{grid-template-columns:1fr}}
+@media (max-width:560px){.lineup{grid-template-columns:1fr}.micro-row{grid-template-columns:1fr 1fr}.micro-row figure:last-child{grid-column:1/-1}}
 /* bands */
 .band{position:relative;isolation:isolate;min-height:min(70vh,620px);display:flex;align-items:flex-end;overflow:hidden}
 .band .bg{position:absolute;inset:0;z-index:-2;background-size:cover;background-repeat:no-repeat}
@@ -286,7 +308,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
       <span><span data-company>Pit Brain RC</span></span>
     </a>
     <div class="links">
-      <a href="#features">Features</a><a href="#oval">Ovals</a><a href="#tour">Tour</a><a href="#garage">Garage</a><a href="#founders">Founders</a><a href="#faq">FAQ</a>
+      <a href="#features">Features</a><a href="#lineup">Lineup</a><a href="#oval">Ovals</a><a href="#tour">Tour</a><a href="#garage">Garage</a><a href="#founders">Founders</a><a href="#faq">FAQ</a>
     </div>
     <a class="btn small" href="#claim">Claim a spot</a>
   </div>
@@ -443,9 +465,64 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
 
 <div class="strip" aria-hidden="true"><img src="truck_banner.gif" width="513" height="162" alt=""></div>
 
-<section class="band" aria-label="Not just trucks">
+<section class="band" aria-label="Coming next">
   <div class="bg" style="background-image:url(hero-semi.webp);background-position:62% 60%"></div>
-  <div class="wrap"><p class="eyebrow">Not just trucks</p><h2>Big truck or tiny semi</h2><p>Our 3D-printed mini semi runs the same brain: headlights, underglow and all the smarts from the phone page.</p></div>
+  <div class="wrap"><p class="eyebrow">Coming next</p><h2>Big trucks today. Tiny ones next.</h2><p>Our 3D-printed micro semi runs an earlier hand-built brain. The Pro Stock board won't fit a car this small, so a smaller Pit Brain board is already designed for it.</p></div>
+</section>
+
+<section id="lineup">
+  <div class="wrap">
+    <div class="micro-row">
+      <figure><img src="micro-1.webp" width="800" height="800" loading="lazy" alt="Black 3D-printed micro semi with white headlights, green underglow and red tail glow"></figure>
+      <figure><img src="micro-2.webp" width="800" height="800" loading="lazy" alt="Back of the micro semi with red tail lights and glowing green wiring inside the cab"></figure>
+      <figure><img src="micro-3.webp" width="800" height="800" loading="lazy" alt="Micro semi from the front with bright headlights and green light inside the cab"></figure>
+    </div>
+    <p class="gallery-note">Our micro semi, built with an earlier hand-made brain. A future Pit Brain board will fit cars this size.</p>
+
+    <div class="head" style="margin-top:56px">
+      <p class="eyebrow">The lineup</p>
+      <h2>One brain, four sizes</h2>
+      <p>The Pro Stock is the first board. Three more are already designed so the same smarts fit almost any RC car. Each one gets made once enough people back it.</p>
+    </div>
+    <div class="lineup">
+      <article class="lu now">
+        <span class="lu-tag">First run open</span>
+        <h3><span data-brand>Pit Brain</span> Pro Stock</h3>
+        <p class="fits">Fits: 1/10 cars and trucks with a separate receiver and speed control, like a Traxxas Slash or Stampede, or an ECX.</p>
+        <ul><li>Plugs in next to your receiver with a Y harness</li><li>Keeps your radio, servo and speed control</li><li>2S to 4S LiPo</li></ul>
+      </article>
+      <article class="lu">
+        <span class="lu-tag soon">Designed · needs backers</span>
+        <h3><span data-brand>Pit Brain</span> Baja</h3>
+        <p class="fits">Fits: bigger, faster bashers where the receiver and speed control are one box.</p>
+        <ul><li>The board runs the motor for you</li><li>Heavy-duty XT60 battery plug</li><li>Brushed motors, 2S to 4S</li></ul>
+      </article>
+      <article class="lu">
+        <span class="lu-tag soon">Designed · needs backers</span>
+        <h3><span data-brand>Pit Brain</span> Trail</h3>
+        <p class="fits">Fits: 1/16 to 1/18 trucks, mud and trail rigs with an all-in-one receiver.</p>
+        <ul><li>Same idea as the Baja, smaller</li><li>XT30 battery plug</li><li>Brushed motors, 2S to 4S</li></ul>
+      </article>
+      <article class="lu">
+        <span class="lu-tag soon">Designed · needs backers</span>
+        <h3><span data-brand>Pit Brain</span> Buggy</h3>
+        <p class="fits">Fits: micro cars, 1/24 to 1/28 crawlers and little rigs like our semi.</p>
+        <ul><li>Less than 2 inches across</li><li>Lights and gyro built in</li><li>2S packs</li></ul>
+      </article>
+    </div>
+
+    <div class="pitch">
+      <div>
+        <p class="eyebrow">Want a board sooner?</p>
+        <h3>Got an idea, or want to get a board going?</h3>
+        <p>Tell us which car you'd put it in, or what you'd like the next board to do. If you'd like to put in a bigger amount to get a certain board made right away, email us first and we'll talk it through.</p>
+      </div>
+      <div class="pitch-btns">
+        <a class="btn" id="mail-fund" href="#">Email about backing a board</a>
+        <a class="btn ghost" id="mail-idea" href="#">Send us an idea</a>
+      </div>
+    </div>
+  </div>
 </section>
 
 <section class="oval" id="oval">
@@ -738,6 +815,9 @@ function wire(id, link, soonText){
 }
 wire("pay-founder", claimed >= 3 ? "" : FOUNDER_LINK, claimed >= 3 ? "All 3 Founder spots taken" : "Founder spots open soon");
 wire("pay-donate", DONATE_LINK, "Donations open soon");
+(function(){ const m=(id,subj,body)=>{const a=document.getElementById(id); if(a) a.href="mailto:"+EMAIL+"?subject="+encodeURIComponent(subj)+"&body="+encodeURIComponent(body);};
+  m("mail-fund","Backing a Pit Brain board","Hi! I'd like to help get this board made: \n\nAbout how much I'm thinking: \n\nMy car: \n");
+  m("mail-idea","Pit Brain idea","My car: \n\nMy idea: \n"); })();
 document.querySelectorAll("#pips i").forEach((p, k) => p.classList.toggle("on", k < claimed));
 document.getElementById("pips-t").textContent = claimed + " of 3 Founder spots claimed";
 document.querySelectorAll(".plate[data-slot]").forEach(pl => {

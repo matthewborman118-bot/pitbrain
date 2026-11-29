@@ -37,6 +37,7 @@ MIN_FREE_DISK = int(os.environ.get("GARAGE_MIN_FREE", 12_000_000_000))  # drive 
 MAX_GARAGE_BYTES = int(os.environ.get("GARAGE_MAX_BYTES", 5_000_000_000))  # whole Garage folder cap
 MAX_CARS = 6
 MAX_TEXT = 500
+MAX_MESSAGE = 1000
 
 KINDS = {
     "wheelie": {"label": "Longest wheelie", "unit": "s", "max": 120},
@@ -78,9 +79,36 @@ CREATE TABLE IF NOT EXISTS comments(
 CREATE TABLE IF NOT EXISTS help(
   id INTEGER PRIMARY KEY, member_id INTEGER, car_id INTEGER, note TEXT,
   log_file TEXT, log_name TEXT, status TEXT DEFAULT 'open', created INTEGER);
+CREATE TABLE IF NOT EXISTS messages(
+  id INTEGER PRIMARY KEY, from_id INTEGER NOT NULL, to_id INTEGER NOT NULL,
+  text TEXT NOT NULL, created INTEGER, read_at INTEGER);
+CREATE INDEX IF NOT EXISTS messages_pair ON messages(to_id, from_id, id);
 CREATE INDEX IF NOT EXISTS scores_kind ON scores(kind, value);
 CREATE INDEX IF NOT EXISTS posts_created ON posts(created);
 """
+
+
+FEED_SQL = """
+    SELECT p.*, m.name driver, m.founder_no, c.name car, c.model car_model, c.photo_id car_photo,
+           s.kind score_kind, s.value score_value, s.note score_note, s.graph, s.ext_id IS NOT NULL AS from_car,
+           (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) likes,
+           (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id AND l.member_id=?) liked,
+           (SELECT COUNT(*) FROM comments x WHERE x.post_id=p.id) n_comments
+    FROM posts p JOIN members m ON m.id=p.member_id
+    LEFT JOIN cars c ON c.id=p.car_id LEFT JOIN scores s ON s.id=p.score_id
+    {where} ORDER BY p.created DESC, p.id DESC LIMIT {limit}"""
+
+
+def feed_rows(con, me_id, where="", args=(), limit=30):
+    feed = rows(con.execute(FEED_SQL.format(where=where, limit=int(limit)), [me_id] + list(args)))
+    for f in feed:
+        f["graph"] = json.loads(f["graph"]) if f["graph"] else None
+        f["mine"] = f["member_id"] == me_id
+    return feed
+
+
+def unread_count(con, me_id):
+    return con.execute("SELECT COUNT(*) FROM messages WHERE to_id=? AND read_at IS NULL", (me_id,)).fetchone()[0]
 
 
 def now():
@@ -113,7 +141,8 @@ def setup():
     # add columns that newer versions need to an older database
     for table, col, typ in (("invites", "member_id", "INTEGER"), ("cars", "upload_key", "TEXT"),
                             ("scores", "ext_id", "TEXT"), ("scores", "synced", "INTEGER"),
-                            ("members", "last_seen", "INTEGER")):
+                            ("members", "last_seen", "INTEGER"), ("members", "bio", "TEXT"),
+                            ("members", "home", "TEXT")):
         cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
         if col not in cols:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
@@ -463,8 +492,9 @@ class Handler(BaseHTTPRequestHandler):
                 tag = f"M{n}"
             else:
                 tag = ""
-            # feed: highlights and real rides (1 s+); old back-filled runs stay off the feed
-            if not b.get("quiet") and (tag or (kind == "wheelie" and value >= 1.0) or kind == "jump"):
+            # feed: only highlights (1st place, personal best, milestones), one card per drive session,
+            # and jumps. Ordinary wheelies stay on the car page so the feed isn't 20 look-alike cards.
+            if not b.get("quiet") and (tag or kind in ("drive", "jump")):
                 con.execute("INSERT INTO posts(member_id,car_id,kind,score_id,text,created) VALUES(?,?,?,?,?,?)",
                             (car["member_id"], car["id"], "score", cur.lastrowid, tag, when))
             con.commit()
@@ -482,7 +512,100 @@ class Handler(BaseHTTPRequestHandler):
             con.commit()
             return self.send_json({"signed_in": True, "id": me["id"], "name": me["name"],
                                    "is_admin": bool(me["is_admin"]), "founder_no": me["founder_no"],
-                                   "cars": cars, "kinds": KINDS, "synced": synced if since else []})
+                                   "cars": cars, "kinds": KINDS, "synced": synced if since else [],
+                                   "bio": me.get("bio") or "", "home": me.get("home") or "",
+                                   "unread": unread_count(con, me["id"])})
+
+        if p == "/unread":
+            return self.send_json({"unread": unread_count(con, me["id"])})
+
+        # --- profiles ---
+        if p == "/profile" and method == "POST":
+            b = self.json_body()
+            name = clean(b.get("name"), 30)
+            if not name:
+                raise ApiError(400, "Your name can't be empty.")
+            con.execute("UPDATE members SET name=?, bio=?, home=? WHERE id=?",
+                        (name, clean(b.get("bio"), 300), clean(b.get("home"), 40), me["id"]))
+            con.commit()
+            return self.send_json({"ok": True})
+
+        if p == "/members" and method == "GET":
+            return self.send_json({"members": rows(con.execute(
+                """SELECT m.id, m.name, m.founder_no, m.home,
+                          (SELECT COUNT(*) FROM cars c WHERE c.member_id=m.id) n_cars
+                   FROM members m ORDER BY m.name COLLATE NOCASE"""))})
+
+        m = re.fullmatch(r"/members/(\d+)", p)
+        if m and method == "GET":
+            mid = int(m.group(1))
+            mem = con.execute("SELECT id,name,founder_no,is_admin,created,bio,home,last_seen FROM members WHERE id=?", (mid,)).fetchone()
+            if not mem:
+                raise ApiError(404, "No such driver")
+            cars = rows(con.execute(
+                """SELECT c.id, c.name, c.model, c.photo_id, c.upload_key IS NOT NULL AS auto_sync,
+                          (SELECT MAX(value) FROM scores s WHERE s.car_id=c.id AND s.kind='wheelie') best_wheelie,
+                          (SELECT COUNT(*) FROM scores s WHERE s.car_id=c.id) runs
+                   FROM cars c WHERE c.member_id=? ORDER BY c.id""", (mid,)))
+            tot = con.execute(
+                """SELECT COUNT(*) runs,
+                          MAX(CASE WHEN kind='wheelie' THEN value END) best_wheelie,
+                          SUM(CASE WHEN kind='wheelie' THEN 1 ELSE 0 END) wheelies,
+                          COALESCE(SUM(CASE WHEN kind='drive' THEN value END), 0) drive_min
+                   FROM scores WHERE member_id=?""", (mid,)).fetchone()
+            firsts = 0
+            for k in KINDS:
+                agg = "SUM" if k == "drive" else "MAX"
+                r = con.execute(f"""SELECT member_id FROM scores WHERE kind=? GROUP BY car_id
+                                    ORDER BY {agg}(value) DESC LIMIT 1""", (k,)).fetchone()
+                if r and r["member_id"] == mid:
+                    firsts += 1
+            out = dict(mem)
+            out["online"] = bool(mem["last_seen"] and mem["last_seen"] > now() - 600)
+            out.pop("last_seen")
+            return self.send_json({"member": out, "cars": cars, "totals": dict(tot, firsts=firsts),
+                                   "posts": feed_rows(con, me["id"], "WHERE p.member_id=?", [mid], 15),
+                                   "is_me": mid == me["id"]})
+
+        # --- private messages between drivers ---
+        if p == "/messages" and method == "GET":
+            convs = rows(con.execute(
+                """SELECT o.id, o.name, o.founder_no, x.text, x.created, x.from_id,
+                          (SELECT COUNT(*) FROM messages u WHERE u.to_id=? AND u.from_id=o.id AND u.read_at IS NULL) unread
+                   FROM (SELECT CASE WHEN from_id=? THEN to_id ELSE from_id END other, MAX(id) last_id
+                         FROM messages WHERE from_id=? OR to_id=? GROUP BY other) t
+                   JOIN messages x ON x.id=t.last_id JOIN members o ON o.id=t.other
+                   ORDER BY x.id DESC""", (me["id"],) * 4))
+            return self.send_json({"conversations": convs, "me": me["id"]})
+
+        m = re.fullmatch(r"/messages/(\d+)", p)
+        if m:
+            other = con.execute("SELECT id,name,founder_no,last_seen FROM members WHERE id=?", (int(m.group(1)),)).fetchone()
+            if not other:
+                raise ApiError(404, "No such driver")
+            oid = other["id"]
+            if method == "POST":
+                if oid == me["id"]:
+                    raise ApiError(400, "That's you.")
+                text = clean(self.json_body().get("text"), MAX_MESSAGE)
+                if not text:
+                    raise ApiError(400, "Type a message first.")
+                cur = con.execute("INSERT INTO messages(from_id,to_id,text,created) VALUES(?,?,?,?)",
+                                  (me["id"], oid, text, now()))
+                con.commit()
+                return self.send_json({"ok": True, "id": cur.lastrowid})
+            if method == "GET":
+                after = int(q.get("after") or 0)
+                msgs = rows(con.execute(
+                    """SELECT * FROM (SELECT id, from_id, text, created, read_at FROM messages
+                       WHERE ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) AND id>?
+                       ORDER BY id DESC LIMIT 200) ORDER BY id""", (me["id"], oid, oid, me["id"], after)))
+                con.execute("UPDATE messages SET read_at=? WHERE to_id=? AND from_id=? AND read_at IS NULL",
+                            (now(), me["id"], oid))
+                con.commit()
+                return self.send_json({"with": {"id": oid, "name": other["name"], "founder_no": other["founder_no"],
+                                                "online": bool(other["last_seen"] and other["last_seen"] > now() - 600)},
+                                       "messages": msgs, "me": me["id"]})
 
         m = re.fullmatch(r"/cars/(\d+)/key", p)
         if m and method == "POST":
@@ -528,13 +651,13 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/cars/(\d+)", p)
         if m and method == "GET":
             cid = int(m.group(1))
-            car = con.execute("SELECT c.*, m.name AS owner FROM cars c JOIN members m ON m.id=c.member_id WHERE c.id=?", (cid,)).fetchone()
+            car = con.execute("SELECT c.*, m.name AS owner, m.founder_no AS owner_founder FROM cars c JOIN members m ON m.id=c.member_id WHERE c.id=?", (cid,)).fetchone()
             if not car:
                 raise ApiError(404, "No such car")
             best = {}
             for k in KINDS:
-                r = con.execute("SELECT MAX(value) v, COUNT(*) n FROM scores WHERE car_id=? AND kind=?", (cid, k)).fetchone()
-                best[k] = {"best": r["v"], "count": r["n"]}
+                r = con.execute("SELECT MAX(value) v, COUNT(*) n, COALESCE(SUM(value), 0) t FROM scores WHERE car_id=? AND kind=?", (cid, k)).fetchone()
+                best[k] = {"best": r["v"], "count": r["n"], "total": r["t"]}
             photos = rows(con.execute("SELECT id FROM photos WHERE car_id=? ORDER BY id DESC", (cid,)))
             recent = rows(con.execute("SELECT id,kind,value,note,created,graph IS NOT NULL AS has_graph FROM scores WHERE car_id=? ORDER BY created DESC, id DESC LIMIT 20", (cid,)))
             car = dict(car)
@@ -662,7 +785,7 @@ class Handler(BaseHTTPRequestHandler):
                 agg = "SUM" if k == "drive" else "MAX"
                 best = None
                 for since, label in ((week, "This week"), (0, "All time")):
-                    r = con.execute(f"""SELECT m.name driver, c.name car, c.id car_id, {agg}(s.value) value
+                    r = con.execute(f"""SELECT m.name driver, m.id member_id, c.name car, c.id car_id, {agg}(s.value) value
                         FROM scores s JOIN cars c ON c.id=s.car_id JOIN members m ON m.id=s.member_id
                         WHERE s.kind=? AND s.created>=? GROUP BY c.id ORDER BY value DESC LIMIT 1""", (k, since)).fetchone()
                     if r:
@@ -699,18 +822,7 @@ class Handler(BaseHTTPRequestHandler):
             if before:
                 where += (" AND" if where else "WHERE") + " p.id<?"
                 args.append(before)
-            feed = rows(con.execute(f"""
-                SELECT p.*, m.name driver, c.name car, c.model car_model,
-                       s.kind score_kind, s.value score_value, s.note score_note, s.graph, s.ext_id IS NOT NULL AS from_car,
-                       (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) likes,
-                       (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id AND l.member_id=?) liked,
-                       (SELECT COUNT(*) FROM comments x WHERE x.post_id=p.id) n_comments
-                FROM posts p JOIN members m ON m.id=p.member_id
-                LEFT JOIN cars c ON c.id=p.car_id LEFT JOIN scores s ON s.id=p.score_id
-                {where} ORDER BY p.id DESC LIMIT 30""", [me["id"]] + args))
-            for f in feed:
-                f["graph"] = json.loads(f["graph"]) if f["graph"] else None
-                f["mine"] = f["member_id"] == me["id"]
+            feed = feed_rows(con, me["id"], where, args)
             return self.send_json({"posts": feed, "now": now()})
 
         if p == "/posts" and method == "POST":
@@ -750,7 +862,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
             if sub == "/comments" and method == "GET":
                 return self.send_json({"comments": rows(con.execute(
-                    "SELECT x.id,x.text,x.created,m.name driver FROM comments x JOIN members m ON m.id=x.member_id WHERE post_id=? ORDER BY x.id", (pid,)))})
+                    "SELECT x.id,x.text,x.created,x.member_id,m.name driver FROM comments x JOIN members m ON m.id=x.member_id WHERE post_id=? ORDER BY x.id", (pid,)))})
             if sub == "/comments" and method == "POST":
                 text = clean(self.json_body().get("text"), 300)
                 if not text:

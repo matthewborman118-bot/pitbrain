@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1311">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Garage">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<title>Pit Brain Garage</title>
+<style>
+:root{
+  --bg:#0f1311; --card:#1a201c; --card2:#232b26; --line:#2c3530; --nav:#121714;
+  --text:#eef2ee; --muted:#9aa59e; --soft:#b6c0b9; --accent:#ff8a4c; --accent-dk:#2a1d14;
+  --accent-line:#5a3420; --good:#3ccf7a; --good-line:#2e6b46; --warn:#ffcc66;
+  --head:"Chakra Petch", "Arial Narrow", system-ui, sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+body{min-height:100vh;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+a{color:var(--accent);text-decoration:none}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+.wrap{max-width:560px;margin:0 auto;padding:0 16px}
+header.top{position:sticky;top:0;z-index:5;background:var(--bg);padding:calc(14px + env(safe-area-inset-top)) 0 10px}
+header.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.brand{display:flex;align-items:center;gap:10px;font-family:var(--head);font-weight:700;font-size:21px;letter-spacing:.02em}
+.brand span{color:var(--accent)}
+h1,h2,h3{font-family:var(--head);margin:0}
+h2{font-size:22px}
+.btn{height:44px;padding:0 16px;border-radius:12px;border:0;background:var(--accent);color:#0f1311;font-weight:700;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.ghost{background:var(--card2);color:var(--text)}
+.btn.sm{height:36px;padding:0 12px;font-size:13px;border-radius:10px}
+.btn.wide{width:100%}
+.btn:disabled{opacity:.5}
+.iconbtn{width:44px;height:44px;border-radius:12px;border:0;background:var(--accent);color:#0f1311;display:flex;align-items:center;justify-content:center}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}
+.chip{flex:0 0 auto;padding:8px 14px;border-radius:999px;background:#1c2320;color:var(--soft);font-size:13px;font-weight:600;border:0}
+.chip.on{background:var(--text);color:#0f1311}
+.seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border-radius:12px;padding:4px;gap:4px;margin-bottom:12px}
+.seg button{border:0;background:none;color:var(--soft);padding:10px 4px;border-radius:9px;font-size:13px;font-weight:600}
+.seg button.on{background:var(--accent);color:#0f1311;font-weight:700}
+.card{background:var(--card);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px;margin-bottom:14px}
+.row{display:flex;align-items:center;gap:10px}
+.grow{flex:1 1 auto;min-width:0}
+.avatar{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;flex:0 0 auto}
+.name{font-weight:600;font-size:14px}
+.sub{font-size:12px;color:var(--muted)}
+.badge{font-size:11px;font-weight:600;padding:4px 8px;border-radius:6px;white-space:nowrap}
+.badge.good{color:var(--good);border:1px solid var(--good-line)}
+.badge.plain{color:var(--muted);border:1px solid var(--line)}
+.badge.hot{color:#0f1311;background:var(--accent)}
+.badge.founder{color:var(--warn);border:1px solid #6b5a2e}
+.stat{background:var(--card2);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.label{font-size:11px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
+.big{font-family:var(--head);font-size:44px;font-weight:700;line-height:1}
+.mid{font-family:var(--head);font-size:28px;font-weight:700;line-height:1.1}
+.actions{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--soft)}
+.actions button{background:none;border:0;color:var(--soft);padding:8px 6px;min-height:36px;font-size:13px;display:inline-flex;gap:6px;align-items:center}
+.actions button.on{color:var(--accent)}
+.actions .right{margin-left:auto}
+.photo{width:100%;border-radius:12px;display:block;background:var(--card2);max-height:420px;object-fit:cover}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.thumbs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.thumbs .t{position:relative;aspect-ratio:1/1;border-radius:10px;overflow:hidden;background:var(--card2)}
+.thumbs img{width:100%;height:100%;object-fit:cover;display:block}
+.thumbs .t button{position:absolute;right:4px;bottom:4px;border:0;border-radius:8px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;padding:5px 7px}
+.tag{font-size:12px;padding:6px 10px;border-radius:8px;background:var(--card2)}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:12px}
+.field label{font-size:12px;color:var(--soft);letter-spacing:.06em;text-transform:uppercase;font-weight:600}
+.field input,.field select,.field textarea{min-height:46px;border-radius:10px;border:1px solid var(--line);background:#0b0f0d;padding:10px 12px;font-size:16px;width:100%}
+.field textarea{min-height:90px;resize:vertical}
+.field .hint{font-size:12px;color:var(--muted)}
+.note{background:var(--card);border-radius:14px;padding:14px;display:flex;gap:12px;align-items:flex-start;font-size:13px;color:var(--soft);margin-bottom:14px}
+.warm{background:var(--accent-dk);border:1px solid var(--accent-line)}
+.podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end;margin-bottom:10px}
+.podium>div{background:var(--card);border-radius:14px;padding:12px 6px;text-align:center;display:flex;flex-direction:column;gap:4px;min-width:0}
+.podium .first{background:#1f3527;border:1px solid var(--good);padding:18px 6px}
+.podium .place{font-size:12px;color:var(--muted)}
+.podium .first .place{color:var(--good);font-weight:700}
+.podium .who{font-weight:600;font-size:13px;overflow-wrap:anywhere}
+.list{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;gap:6px}
+.list li{display:flex;align-items:center;gap:12px;background:var(--card);border-radius:12px;padding:12px 14px}
+.list li.me{background:var(--accent-dk);border:1px solid var(--accent-line)}
+.list .n{width:22px;color:var(--muted);font-weight:600}
+.list .v{font-family:var(--head);font-weight:700}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--nav);border-top:1px solid var(--card2);padding:6px 6px calc(10px + env(safe-area-inset-bottom))}
+nav.tabs .in{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+nav.tabs a{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px;color:var(--muted);font-size:11px;font-weight:600}
+nav.tabs a.on{color:var(--accent)}
+.sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:#151a17;width:100%;max-width:560px;border-radius:20px 20px 0 0;padding:18px 16px calc(20px + env(safe-area-inset-bottom));max-height:92vh;overflow-y:auto}
+.sheet .bar{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 14px}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));background:var(--text);color:#0f1311;padding:12px 18px;border-radius:12px;font-weight:600;font-size:14px;z-index:30;max-width:90vw;text-align:center}
+.empty{text-align:center;color:var(--muted);padding:40px 10px;font-size:14px}
+.comments{display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--card2);padding-top:10px}
+.comments .c{font-size:13px}
+.comments .c b{font-weight:600}
+.small{font-size:12px;color:var(--muted)}
+.center{text-align:center}
+.mt{margin-top:12px}
+.hide{display:none!important}
+.pb{color:var(--accent);font-weight:700}
+.signin{max-width:420px;margin:0 auto;padding:calc(60px + env(safe-area-inset-top)) 20px 40px;display:flex;flex-direction:column;gap:18px}
+.code{font-family:var(--head);font-size:26px;letter-spacing:.12em;font-weight:700}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+const $app = document.getElementById("app");
+let ME = null, KINDS = {};
+const COLORS = ["#1f6b3f","#8a3417","#2b4f8a","#6b2e7a","#7a6a1f","#1f6a6b"];
+
+// ---------- tiny helpers ----------
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k === "class") el.className = v;
+    else if (k === "html") el.innerHTML = v; // only used with our own fixed SVG strings
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+const svg = (s) => h("span", { html: s, "aria-hidden": "true", style: "display:inline-flex" });
+const ICON = {
+  logo: '<svg width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="none" stroke="#ff8a4c" stroke-width="2.5"/><circle cx="15" cy="15" r="4" fill="#ff8a4c"/><path d="M15 2v6M15 22v6M2 15h6M22 15h6" stroke="#ff8a4c" stroke-width="2.5"/></svg>',
+  plus: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M12 5v14M5 12h14"/></svg>',
+  feed: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  car: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 14l2-5h14l2 5v4H3z"/><circle cx="7.5" cy="18" r="1.8"/><circle cx="16.5" cy="18" r="1.8"/></svg>',
+  ranks: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 20V10M12 20V4M18 20v-7"/></svg>',
+  me: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
+  heart: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
+  chat: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+  shield: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3ccf7a" stroke-width="2"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>',
+  play: '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#ff8a4c"/></svg>',
+};
+async function api(path, opts = {}) {
+  const o = { method: opts.method || "GET", headers: {}, credentials: "same-origin" };
+  if (opts.json !== undefined) { o.body = JSON.stringify(opts.json); o.headers["Content-Type"] = "application/json"; }
+  if (opts.raw) { o.body = opts.raw; o.headers["Content-Type"] = "image/jpeg"; }
+  const r = await fetch("/api" + path, o);
+  let data = {};
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(data.error || "Couldn't reach the garage. Are you online?");
+  return data;
+}
+function toast(msg) {
+  const t = h("div", { class: "toast", role: "status" }, msg);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 2600);
+}
+function ago(ts) {
+  const s = Math.max(0, Date.now() / 1000 - ts);
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  if (s < 86400 * 7) return Math.floor(s / 86400) + " d ago";
+  return new Date(ts * 1000).toLocaleDateString();
+}
+function fmt(kind, v) {
+  if (v == null) return "–";
+  if (kind === "drive") return v >= 60 ? (v / 60).toFixed(1) + " h" : Math.round(v) + " min";
+  return (+v).toFixed(1) + (kind === "jump" ? " s air" : " s");
+}
+function avatar(name, id) {
+  return h("div", { class: "avatar", style: "background:" + COLORS[(id || 0) % COLORS.length] }, (name || "?")[0].toUpperCase());
+}
+function graphSvg(g) {
+  if (!g || !g.a || g.a.length < 3) return null;
+  const W = 330, H = 64, tmax = Math.max(...g.t) || 1;
+  const amax = Math.max(50, ...g.a), amin = Math.min(0, ...g.a);
+  const pts = g.a.map((a, i) => (g.t[i] / tmax * W).toFixed(1) + " " + (H - 2 - (a - amin) / (amax - amin) * (H - 4)).toFixed(1));
+  const y30 = (H - 2 - (30 - amin) / (amax - amin) * (H - 4)).toFixed(1);
+  const s = `<svg width="100%" height="64" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Nose angle during the run"><path d="M0 ${y30} H${W}" stroke="#5b665f" stroke-dasharray="4 4"/><path d="M${pts.join(" L")}" fill="none" stroke="#3ccf7a" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
+  return h("div", { html: s });
+}
+function sheet(title, build) {
+  const close = () => bg.remove();
+  const box = h("div", { class: "sheet", role: "dialog", "aria-label": title }, h("div", { class: "bar" }), h("h2", { style: "margin-bottom:14px" }, title));
+  const bg = h("div", { class: "sheet-bg", onclick: (e) => { if (e.target === bg) close(); } }, box);
+  build(box, close);
+  document.body.append(bg);
+  return close;
+}
+function field(label, input, hint) {
+  if (!input.id) input.id = "f" + Math.random().toString(36).slice(2);
+  return h("div", { class: "field" }, h("label", { for: input.id }, label), input, hint ? h("div", { class: "hint" }, hint) : null);
+}
+function carSelect(selected) {
+  const s = h("select", {}, ...ME.cars.map(c => h("option", { value: c.id, selected: String(c.id) === String(selected) }, c.name)));
+  return s;
+}
+async function shrinkPhoto(file) {
+  const img = await new Promise((res, rej) => {
+    const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("Couldn't read that photo.")); i.src = URL.createObjectURL(file);
+  });
+  let max = 1280, q = 0.82, blob;
+  for (let tries = 0; tries < 6; tries++) {
+    const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    blob = await new Promise(r => c.toBlob(r, "image/jpeg", q));
+    if (blob.size <= 330000) break;
+    q -= 0.1; max = Math.round(max * 0.85);
+  }
+  return blob;
+}
+const readText = (file) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsText(file); });
+
+// ---------- layout ----------
+function shell(active, ...content) {
+  $app.replaceChildren(
+    h("header", { class: "top" }, h("div", { class: "wrap" },
+      h("div", { class: "brand" }, svg(ICON.logo), h("div", {}, "PIT BRAIN ", h("span", {}, "GARAGE"))),
+      ME.cars.length ? h("button", { class: "iconbtn", "aria-label": "Log a run or post", onclick: openAdd }, svg(ICON.plus)) : null)),
+    h("main", { class: "wrap" }, ...content),
+    h("nav", { class: "tabs" }, h("div", { class: "in" },
+      ...[["feed", "Feed", ICON.feed], ["car", "My car", ICON.car], ["ranks", "Ranks", ICON.ranks], ["me", "Me", ICON.me]]
+        .map(([k, l, ic]) => h("a", { href: "#" + k, class: active === k ? "on" : "" }, svg(ic), l))))
+  );
+  window.scrollTo(0, 0);
+}
+
+// ---------- sign in ----------
+function viewSignin() {
+  const m = location.pathname.match(/^\/join\/([A-Za-z0-9\-]+)/);
+  const code = h("input", { value: m ? m[1].toUpperCase() : "", placeholder: "ABC-123", autocapitalize: "characters", autocomplete: "off", class: "code" });
+  const name = h("input", { placeholder: "Your first name", autocomplete: "given-name", maxlength: 30 });
+  const go = h("button", { class: "btn wide", onclick: async () => {
+    go.disabled = true;
+    try {
+      await api("/join", { method: "POST", json: { code: code.value, name: name.value } });
+      history.replaceState(null, "", "/#car");
+      await boot();
+    } catch (e) { toast(e.message); go.disabled = false; }
+  } }, "Get in");
+  $app.replaceChildren(h("div", { class: "signin" },
+    h("div", { class: "brand", style: "font-size:26px" }, svg(ICON.logo), h("div", {}, "PIT BRAIN ", h("span", {}, "GARAGE"))),
+    h("div", { class: "sub", style: "font-size:15px;color:var(--soft)" }, "Test garage for Pit Brain cars. Matt gives you a sign-in code."),
+    field("Sign-in code", code), field("Your name", name), go,
+    h("div", { class: "small" }, "Each code works once. You stay signed in on this phone.")));
+}
+
+// ---------- feed ----------
+let feedFilter = "all";
+async function viewFeed() {
+  const list = h("div", {}, h("div", { class: "empty" }, "Loading…"));
+  const chips = h("div", { class: "chips" }, ...[["all", "All"], ["wheelie", "Wheelies"], ["jump", "Jumps"], ["builds", "Builds"]].map(([k, l]) =>
+    h("button", { class: "chip" + (feedFilter === k ? " on" : ""), onclick: () => { feedFilter = k; viewFeed(); } }, l)));
+  shell("feed", chips, list);
+  try {
+    const d = await api("/feed?filter=" + feedFilter);
+    if (!d.posts.length) {
+      list.replaceChildren(h("div", { class: "empty" },
+        ME.cars.length ? "Nothing here yet. Tap + to log a wheelie or post your build." : "Add your car first on the My car tab, then log your first run."));
+      return;
+    }
+    list.replaceChildren(...d.posts.map(postCard));
+  } catch (e) { list.replaceChildren(h("div", { class: "empty" }, e.message)); }
+}
+function postCard(p) {
+  const head = h("div", { class: "row" }, avatar(p.driver, p.member_id),
+    h("div", { class: "grow" }, h("div", { class: "name" }, p.driver + (p.car ? " · " + p.car : "")),
+      h("div", { class: "sub" }, (p.kind === "score" ? "Logged a run" : "Build post") + " · " + ago(p.created))),
+    p.kind === "score" ? (p.graph ? h("span", { class: "badge good" }, "LOG ATTACHED") : h("span", { class: "badge plain" }, "TYPED IN")) : null);
+  const body = [];
+  if (p.kind === "score") {
+    const label = (p.text === "PB" ? "New personal best · " : "") + (KINDS[p.score_kind]?.label || p.score_kind);
+    body.push(h("div", { class: "stat" },
+      h("div", { class: "label" + (p.text === "PB" ? " pb" : "") }, label),
+      h("div", { class: "big" }, fmt(p.score_kind, p.score_value)),
+      graphSvg(p.graph),
+      p.score_note ? h("div", { class: "sub" }, p.score_note) : null));
+  } else {
+    if (p.photo_id) body.push(h("img", { class: "photo", src: "/photos/" + p.photo_id + ".jpg", alt: "Photo from " + p.driver, loading: "lazy" }));
+    if (p.text) body.push(h("div", { style: "font-size:14px;white-space:pre-wrap" }, p.text));
+    if (p.link) body.push(h("a", { href: p.link, target: "_blank", rel: "noopener", class: "row", style: "background:var(--card2);border-radius:12px;padding:10px" },
+      svg(ICON.play), h("span", { class: "grow", style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px" }, p.link)));
+  }
+  const cbox = h("div", { class: "comments hide" });
+  const like = h("button", { class: p.liked ? "on" : "", "aria-pressed": p.liked ? "true" : "false", onclick: async () => {
+    try { await api("/posts/" + p.id + "/like", { method: "POST" }); p.liked = !p.liked; p.likes += p.liked ? 1 : -1;
+      like.className = p.liked ? "on" : ""; like.setAttribute("aria-pressed", p.liked); like.lastChild.textContent = p.likes; } catch (e) { toast(e.message); }
+  } }, svg(ICON.heart), String(p.likes));
+  const cbtn = h("button", { onclick: () => toggleComments(p, cbox, cbtn) }, svg(ICON.chat), String(p.n_comments));
+  const actions = h("div", { class: "actions" }, like, cbtn,
+    p.car_id ? h("a", { href: "#car/" + p.car_id, class: "right", style: "padding:8px 4px" }, "See car") : null,
+    (p.mine || ME.is_admin) ? h("button", { class: p.car_id ? "" : "right", onclick: async () => {
+      if (!confirm("Delete this post?")) return;
+      try { await api(p.kind === "score" ? "/scores/" + p.score_id : "/posts/" + p.id, { method: "DELETE" }); card.remove(); } catch (e) { toast(e.message); }
+    } }, "Delete") : null);
+  const card = h("article", { class: "card" }, head, ...body, actions, cbox);
+  return card;
+}
+async function toggleComments(p, box, btn) {
+  if (!box.classList.contains("hide")) { box.classList.add("hide"); return; }
+  box.classList.remove("hide");
+  box.replaceChildren(h("div", { class: "small" }, "Loading…"));
+  const load = async () => {
+    const d = await api("/posts/" + p.id + "/comments");
+    const inp = h("input", { placeholder: "Add a comment", maxlength: 300, style: "flex:1;min-width:0;height:40px;border-radius:10px;border:1px solid var(--line);background:#0b0f0d;padding:0 10px;font-size:16px" });
+    const send = h("button", { class: "btn sm", onclick: async () => {
+      if (!inp.value.trim()) return;
+      try { await api("/posts/" + p.id + "/comments", { method: "POST", json: { text: inp.value } }); p.n_comments++; btn.lastChild.textContent = p.n_comments; await load(); } catch (e) { toast(e.message); }
+    } }, "Send");
+    box.replaceChildren(...d.comments.map(c => h("div", { class: "c" }, h("b", {}, c.driver), " ", c.text, " ", h("span", { class: "small" }, ago(c.created)))),
+      h("div", { class: "row" }, inp, send));
+  };
+  try { await load(); } catch (e) { box.replaceChildren(h("div", { class: "small" }, e.message)); }
+}
+
+// ---------- add sheet: log a run / post ----------
+function openAdd() {
+  sheet("What's new?", (box, close) => {
+    box.append(
+      h("button", { class: "btn wide", style: "margin-bottom:10px", onclick: () => { close(); openLog("wheelie"); } }, "Log a wheelie"),
+      h("button", { class: "btn wide ghost", style: "margin-bottom:10px", onclick: () => { close(); openLog("jump"); } }, "Log a jump"),
+      h("button", { class: "btn wide ghost", style: "margin-bottom:10px", onclick: () => { close(); openLog("drive"); } }, "Log drive time"),
+      h("button", { class: "btn wide ghost", onclick: () => { close(); openPost(); } }, "Post a photo or build"));
+  });
+}
+function openLog(kind, carId) {
+  sheet("Log a run", (box, close) => {
+    let k = kind;
+    const seg = h("div", { class: "seg" });
+    const valueLbl = h("label", {});
+    const value = h("input", { type: "number", inputmode: "decimal", step: "0.1", min: "0", placeholder: "3.4" });
+    const drawSeg = () => {
+      seg.replaceChildren(...Object.entries(KINDS).map(([key, v]) => h("button", { class: key === k ? "on" : "", onclick: () => { k = key; drawSeg(); } }, ({ wheelie: "Wheelie", jump: "Jump", drive: "Drive time" })[key] || v.label)));
+      valueLbl.textContent = k === "wheelie" ? "Wheelie time (seconds)" : k === "jump" ? "Time in the air (seconds)" : "Drive time (minutes)";
+      value.placeholder = k === "drive" ? "20" : k === "jump" ? "0.8" : "3.4";
+    };
+    drawSeg();
+    value.id = "val";
+    valueLbl.setAttribute("for", "val");
+    const car = carSelect(carId || ME.cars[0]?.id);
+    const note = h("input", { placeholder: "e.g. from a stop, 8.2 V, new tires", maxlength: 200 });
+    const file = h("input", { type: "file", accept: ".csv,.txt,.log,text/csv,text/plain" });
+    const go = h("button", { class: "btn wide", onclick: async () => {
+      go.disabled = true;
+      try {
+        let log_text = "", log_name = "";
+        if (file.files[0]) {
+          if (file.files[0].size > 512000) throw new Error("That log file is too big (512 KB max).");
+          log_text = await readText(file.files[0]); log_name = file.files[0].name;
+        }
+        const r = await api("/scores", { method: "POST", json: { car_id: +car.value, kind: k, value: value.value, note: note.value, log_text, log_name } });
+        close();
+        toast(r.personal_best ? "New personal best!" : "Saved");
+        location.hash = "#feed"; route();
+      } catch (e) { toast(e.message); go.disabled = false; }
+    } }, "Save run");
+    box.append(seg, field("Car", car), h("div", { class: "field" }, valueLbl, value), field("Notes (optional)", note),
+      field("Log file from the car (optional)", file, "On the car's page, tap Download on your saved wheelies, then pick that file here. It adds the nose-angle graph."),
+      go);
+  });
+}
+function openPost(carId) {
+  sheet("Post to the garage", (box, close) => {
+    const car = carSelect(carId || ME.cars[0]?.id);
+    const text = h("textarea", { placeholder: "What did you change? How did it run?", maxlength: 500 });
+    const pic = h("input", { type: "file", accept: "image/*" });
+    const link = h("input", { type: "url", placeholder: "https://youtube.com/…", inputmode: "url" });
+    const go = h("button", { class: "btn wide", onclick: async () => {
+      go.disabled = true;
+      try {
+        let photo_id = null;
+        if (pic.files[0]) {
+          go.textContent = "Shrinking photo…";
+          const blob = await shrinkPhoto(pic.files[0]);
+          go.textContent = "Uploading…";
+          photo_id = (await api("/photos?car_id=" + car.value, { method: "POST", raw: blob })).id;
+        }
+        await api("/posts", { method: "POST", json: { car_id: +car.value, text: text.value, photo_id, link: link.value.trim() } });
+        close(); toast("Posted"); feedFilter = "all"; location.hash = "#feed"; route();
+      } catch (e) { toast(e.message); go.disabled = false; go.textContent = "Post"; }
+    } }, "Post");
+    box.append(field("Car", car), field("Words", text), field("Photo (optional)", pic, "Photos are shrunk to about 300 KB. Up to 20 per car."),
+      field("Video link (optional)", link, "We don't store videos. Paste a YouTube or Discord link."), go);
+  });
+}
+
+// ---------- car ----------
+let currentCar = null;
+async function viewCar(id) {
+  if (!id && !ME.cars.length) return viewCarForm();
+  id = id || currentCar || ME.cars[0].id;
+  const box = h("div", {}, h("div", { class: "empty" }, "Loading…"));
+  const mineList = ME.cars.length > 1 || (ME.cars.length && !ME.cars.find(c => String(c.id) === String(id)))
+    ? h("div", { class: "chips" }, ...ME.cars.map(c => h("button", { class: "chip" + (String(c.id) === String(id) ? " on" : ""), onclick: () => { currentCar = c.id; location.hash = "#car/" + c.id; } }, c.name)),
+        h("button", { class: "chip", onclick: () => viewCarForm() }, "+ Add car"))
+    : null;
+  shell("car", mineList, box);
+  let d;
+  try { d = await api("/cars/" + id); } catch (e) { box.replaceChildren(h("div", { class: "empty" }, e.message)); return; }
+  if (d.mine) currentCar = d.car.id;
+  const c = d.car;
+  const details = [c.model, c.board && ("Board " + c.board), c.firmware && ("firmware " + c.firmware), c.battery].filter(Boolean).join(" · ");
+  const top = h("section", { class: "card", style: "padding:0;overflow:hidden" },
+    c.photo_id ? h("img", { class: "photo", style: "border-radius:0;max-height:260px", src: "/photos/" + c.photo_id + ".jpg", alt: c.name })
+      : h("div", { style: "height:120px;background:#18301f;display:flex;align-items:center;justify-content:center;color:#8fbf9f;font-size:13px" }, d.mine ? "Add a photo of your car below" : "No photo yet"),
+    h("div", { style: "padding:12px 16px 16px;display:flex;flex-direction:column;gap:6px" },
+      h("div", { class: "row" }, h("h2", { class: "grow", style: "font-size:26px" }, c.name),
+        d.mine ? h("button", { class: "btn sm ghost", onclick: () => viewCarForm(c) }, "Edit") : null),
+      h("div", { class: "sub", style: "font-size:13px" }, c.owner + (details ? " · " + details : ""))));
+  const b = d.best;
+  const stats = h("section", { class: "grid2", style: "margin-bottom:14px" },
+    statBox("Best wheelie", fmt("wheelie", b.wheelie.best)),
+    statBox("Wheelies logged", b.wheelie.count),
+    statBox("Biggest jump", fmt("jump", b.jump.best)),
+    statBox("Runs logged", b.wheelie.count + b.jump.count + b.drive.count));
+  const parts = [top, stats];
+  if (c.upgrades) parts.push(h("section", { class: "card" }, h("div", { class: "name" }, "Upgrades on this car"),
+    h("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, ...c.upgrades.split(",").map(s => s.trim()).filter(Boolean).map(s => h("span", { class: "tag" }, s)))));
+  if (d.mine) parts.push(h("div", { class: "grid2", style: "margin-bottom:14px" },
+    h("button", { class: "btn", onclick: () => openLog("wheelie", c.id) }, "Log a run"),
+    h("button", { class: "btn ghost", onclick: () => openPost(c.id) }, "Post")));
+  // photos
+  const thumbs = h("div", { class: "thumbs" }, ...d.photos.map(ph => h("div", { class: "t" },
+    h("img", { src: "/photos/" + ph.id + ".jpg", alt: "Photo of " + c.name, loading: "lazy" }),
+    d.mine ? h("button", { onclick: async () => { if (!confirm("Delete this photo?")) return; try { await api("/photos/" + ph.id, { method: "DELETE" }); viewCar(c.id); } catch (e) { toast(e.message); } } }, "Delete") : null)));
+  const addPic = h("input", { type: "file", accept: "image/*", class: "hide", onchange: async () => {
+    if (!addPic.files[0]) return;
+    try { toast("Uploading…"); const blob = await shrinkPhoto(addPic.files[0]);
+      await api("/photos?car_id=" + c.id + "&cover=1", { method: "POST", raw: blob }); viewCar(c.id); } catch (e) { toast(e.message); }
+  } });
+  parts.push(h("section", { class: "card" },
+    h("div", { class: "row" }, h("div", { class: "name grow" }, "Photos (" + d.photos.length + " of 20)"),
+      d.mine && d.photos.length < 20 ? h("button", { class: "btn sm ghost", onclick: () => addPic.click() }, "Add photo") : null, addPic),
+    d.photos.length ? thumbs : h("div", { class: "small" }, "No photos yet."),
+    d.mine ? h("div", { class: "small" }, "The newest photo you add here becomes the cover.") : null));
+  if (d.recent.length) parts.push(h("section", { class: "card" }, h("div", { class: "name" }, "Recent runs"),
+    h("ul", { class: "list", style: "margin:0" }, ...d.recent.map(r => h("li", { style: "background:var(--card2)" },
+      h("span", { class: "grow" }, (KINDS[r.kind]?.label || r.kind), h("div", { class: "small" }, ago(r.created) + (r.note ? " · " + r.note : ""))),
+      h("span", { class: "v" }, fmt(r.kind, r.value)))))));
+  box.replaceChildren(...parts);
+}
+function statBox(label, v) {
+  return h("div", { class: "card", style: "margin:0;gap:4px" }, h("div", { class: "label" }, label), h("div", { class: "mid" }, String(v)));
+}
+function viewCarForm(car) {
+  const c = car || {};
+  const f = {};
+  const inp = (k, ph, max = 60) => (f[k] = h("input", { value: c[k] || "", placeholder: ph, maxlength: max }));
+  const go = h("button", { class: "btn wide", onclick: async () => {
+    go.disabled = true;
+    try {
+      const body = { id: c.id };
+      for (const k in f) body[k] = f[k].value;
+      const r = await api("/cars", { method: "POST", json: body });
+      await refreshMe(); currentCar = r.id; location.hash = "#car/" + r.id; route();
+    } catch (e) { toast(e.message); go.disabled = false; }
+  } }, car ? "Save car" : "Add car");
+  shell("car",
+    h("h2", { style: "margin:6px 0 14px" }, car ? "Edit car" : "Add your car"),
+    field("Car name", inp("name", "e.g. ECX, Big Orange")),
+    field("Model", inp("model", "e.g. Traxxas Slash 2WD")),
+    field("Board", inp("board", "e.g. Pit Brain v2, Board C #002")),
+    field("Firmware", inp("firmware", "e.g. rmt-76")),
+    field("Battery", inp("battery", "e.g. 2S LiPo, 3S LiPo")),
+    field("Upgrades", inp("upgrades", "Gyro, LED lights, wheelie mode", 200), "Separate with commas."),
+    go,
+    car ? h("button", { class: "btn wide ghost mt", onclick: async () => {
+      if (!confirm("Delete " + c.name + " and all its runs and photos?")) return;
+      try { await api("/cars/" + c.id, { method: "DELETE" }); await refreshMe(); currentCar = null; location.hash = "#car"; route(); } catch (e) { toast(e.message); }
+    } }, "Delete car") : null,
+    ME.cars.length && !car ? h("button", { class: "btn wide ghost mt", onclick: () => history.back() }, "Cancel") : null);
+}
+
+// ---------- ranks ----------
+let rankKind = "wheelie", rankRange = "week";
+async function viewRanks() {
+  const seg = h("div", { class: "seg" }, ...Object.entries(KINDS).map(([k, v]) =>
+    h("button", { class: k === rankKind ? "on" : "", onclick: () => { rankKind = k; viewRanks(); } }, v.label)));
+  const chips = h("div", { class: "chips" }, ...[["week", "This week"], ["all", "All time"]].map(([k, l]) =>
+    h("button", { class: "chip" + (rankRange === k ? " on" : ""), onclick: () => { rankRange = k; viewRanks(); } }, l)));
+  const box = h("div", {}, h("div", { class: "empty" }, "Loading…"));
+  shell("ranks", h("h2", { style: "margin:4px 0 12px" }, "Leaderboards"), seg, chips, box);
+  try {
+    const d = await api("/ranks?kind=" + rankKind + "&range=" + rankRange);
+    const r = d.rows;
+    if (!r.length) { box.replaceChildren(h("div", { class: "empty" }, "No runs logged " + (rankRange === "week" ? "this week" : "yet") + ". Be the first.")); return; }
+    const pod = (row, place, cls) => row ? h("div", { class: cls },
+      h("div", { class: "place" }, place), h("div", { class: "who" }, row.driver, h("div", { class: "sub" }, row.car)),
+      h("div", { class: cls === "first" ? "mid" : "", style: cls === "first" ? "" : "font-family:var(--head);font-size:20px;font-weight:700" }, fmt(rankKind, row.value))) : h("div", { style: "visibility:hidden" });
+    box.replaceChildren(...[
+      h("div", { class: "podium" }, pod(r[1], "2nd", ""), pod(r[0], "1st", "first"), pod(r[2], "3rd", "")),
+      r.length > 3 ? h("ol", { class: "list" }, ...r.slice(3).map((row, i) => h("li", { class: row.member_id === d.me ? "me" : "" },
+        h("span", { class: "n" }, String(i + 4)), h("a", { href: "#car/" + row.car_id, class: "grow", style: "color:var(--text);font-size:14px" }, row.driver + " · " + row.car),
+        h("span", { class: "v" }, fmt(rankKind, row.value))))) : null,
+      h("div", { class: "note" }, svg(ICON.shield),
+        h("div", {}, "Runs with a car log attached show ", h("b", {}, "LOG ATTACHED"), " and a nose-angle graph. In this test version you can also type a time in. Later the board will send times by itself."))].filter(Boolean));
+  } catch (e) { box.replaceChildren(h("div", { class: "empty" }, e.message)); }
+}
+
+// ---------- me ----------
+async function viewMe() {
+  const parts = [
+    h("section", { class: "card" },
+      h("div", { class: "row" }, avatar(ME.name, ME.id), h("div", { class: "grow" }, h("div", { class: "name", style: "font-size:17px" }, ME.name),
+        h("div", { class: "sub" }, ME.cars.length + (ME.cars.length === 1 ? " car" : " cars"))),
+        ME.founder_no ? h("span", { class: "badge founder" }, "FOUNDER #" + String(ME.founder_no).padStart(3, "0")) : null),
+      h("div", { class: "small" }, "Test version: everyone gets the Pit Crew extras for free while we try things out.")),
+    helpCard(),
+    h("section", { class: "card" }, h("div", { class: "name" }, "Put the Garage on your home screen"),
+      h("div", { class: "small", style: "font-size:13px;line-height:1.5" },
+        "iPhone: open this page in Safari, tap the Share button (square with an arrow), then ", h("b", {}, "Add to Home Screen"), ".", h("br", {}),
+        "Android: tap the ⋮ menu in Chrome, then ", h("b", {}, "Add to Home screen"), ".")),
+  ];
+  const adminBox = h("div", {});
+  if (ME.is_admin) parts.push(adminBox);
+  parts.push(h("button", { class: "btn wide ghost", onclick: async () => {
+    if (!confirm("Sign out on this phone? You'll need a new code from Matt to get back in.")) return;
+    await api("/signout", { method: "POST" }); location.href = "/";
+  } }, "Sign out"));
+  shell("me", ...parts);
+  if (ME.is_admin) loadAdmin(adminBox);
+}
+function helpCard() {
+  const car = ME.cars.length ? carSelect(currentCar || ME.cars[0].id) : null;
+  const note = h("textarea", { placeholder: "What's going on? e.g. wheelies tip over at full throttle", maxlength: 1000 });
+  const file = h("input", { type: "file", accept: ".csv,.txt,.log,.json,text/plain" });
+  const go = h("button", { class: "btn wide", onclick: async () => {
+    go.disabled = true;
+    try {
+      let log_text = "", log_name = "";
+      if (file.files[0]) { if (file.files[0].size > 512000) throw new Error("That log file is too big (512 KB max)."); log_text = await readText(file.files[0]); log_name = file.files[0].name; }
+      await api("/help", { method: "POST", json: { car_id: car ? +car.value : null, note: note.value, log_text, log_name } });
+      toast("Sent to Matt"); note.value = ""; file.value = "";
+    } catch (e) { toast(e.message); }
+    go.disabled = false;
+  } }, "Send my log for help");
+  return h("section", { class: "card warm" }, h("div", { class: "name" }, "Tune-up help"),
+    h("div", { class: "small", style: "color:#d8c2b4" }, "Send your car's log and a note. Matt looks at it and sends a fix back. Once a month. The log is deleted when it's done."),
+    car ? field("Car", car) : null, field("What's wrong", note), field("Log file (optional)", file), go);
+}
+async function loadAdmin(box) {
+  let d;
+  try { d = await api("/admin"); } catch (e) { box.replaceChildren(h("div", { class: "small" }, e.message)); return; }
+  const mb = (n) => (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " MB";
+  const gb = (n) => (n / 1e9).toFixed(1) + " GB";
+  const nameIn = h("input", { placeholder: "Who's it for? e.g. Jacob", maxlength: 30 });
+  const made = h("div", {});
+  const make = h("button", { class: "btn wide", onclick: async () => {
+    try {
+      const r = await api("/admin/invites", { method: "POST", json: { name: nameIn.value } });
+      const link = location.origin + "/join/" + r.code;
+      made.replaceChildren(h("div", { class: "stat mt" }, h("div", { class: "label" }, "Code for " + (nameIn.value || "a new driver")),
+        h("div", { class: "code" }, r.code), h("div", { class: "small", style: "word-break:break-all" }, link),
+        h("button", { class: "btn sm ghost", onclick: async () => {
+          const msg = "You're invited to the Pit Brain Garage test: " + link;
+          try { if (navigator.share) await navigator.share({ text: msg }); else { await navigator.clipboard.writeText(msg); toast("Copied"); } } catch (e) {}
+        } }, "Share link")));
+      nameIn.value = "";
+    } catch (e) { toast(e.message); }
+  } }, "Make sign-in code");
+  box.replaceChildren(
+    h("h2", { style: "margin:18px 0 12px" }, "Matt's controls"),
+    h("section", { class: "card" }, h("div", { class: "name" }, "Invite a driver"), field("Name", nameIn), make, made,
+      d.invites.length ? h("div", { class: "small mt" }, "Unused codes: ", ...d.invites.map(i => h("span", { class: "tag", style: "display:inline-block;margin:4px 4px 0 0" }, i.code + (i.name ? " (" + i.name + ")" : "")))) : null),
+    h("section", { class: "card" }, h("div", { class: "name" }, "Help requests"),
+      d.help.length ? h("ul", { class: "list", style: "margin:0" }, ...d.help.map(x => h("li", { style: "background:var(--card2);flex-direction:column;align-items:stretch;gap:6px" },
+        h("div", { class: "row" }, h("b", { class: "grow" }, x.driver + (x.car ? " · " + x.car : "")), h("span", { class: "badge " + (x.status === "open" ? "hot" : "plain") }, x.status.toUpperCase())),
+        x.note ? h("div", { style: "font-size:13px;white-space:pre-wrap" }, x.note) : null,
+        h("div", { class: "row" }, h("span", { class: "small grow" }, ago(x.created)),
+          x.log_file ? h("a", { class: "btn sm ghost", href: "/api/admin/help/" + x.id + "/log" }, "Download log") : null,
+          x.status === "open" ? h("button", { class: "btn sm", onclick: async () => { if (!confirm("Mark done and delete the log?")) return; await api("/admin/help/" + x.id + "/done", { method: "POST" }); loadAdmin(box); } }, "Done") : null))))
+        : h("div", { class: "small" }, "None yet.")),
+    h("section", { class: "card" }, h("div", { class: "name" }, "Drivers"),
+      ...d.members.map(m => {
+        const fn = h("input", { value: m.founder_no || "", inputmode: "numeric", placeholder: "–", "aria-label": "Founder number for " + m.name, style: "width:64px;height:38px;border-radius:8px;border:1px solid var(--line);background:#0b0f0d;padding:0 8px;font-size:16px" });
+        return h("div", { class: "row" }, avatar(m.name, m.id), h("div", { class: "grow" }, h("div", { class: "name" }, m.name + (m.is_admin ? " (admin)" : "")), h("div", { class: "sub" }, "joined " + ago(m.created))),
+          h("span", { class: "small" }, "Founder #"), fn,
+          h("button", { class: "btn sm ghost", onclick: async () => { try { await api("/admin/members/" + m.id, { method: "POST", json: { founder_no: fn.value } }); toast("Saved"); } catch (e) { toast(e.message); } } }, "Save"));
+      })),
+    h("section", { class: "card" }, h("div", { class: "name" }, "USB drive"),
+      h("div", { class: "small", style: "font-size:13px;line-height:1.6" },
+        "Free space: ", h("b", {}, gb(d.disk.free)), h("br", {}),
+        "Photos " + mb(d.disk.photos) + " · Logs " + mb(d.disk.logs) + " · Database " + mb(d.disk.db) + " · Backups " + mb(d.disk.backups), h("br", {}),
+        "Folder: " + d.disk.data_dir)));
+}
+
+// ---------- router ----------
+async function refreshMe() {
+  const d = await api("/me");
+  KINDS = d.kinds;
+  ME = d.signed_in ? d : null;
+}
+function route() {
+  if (!ME) return viewSignin();
+  const [k, id] = location.hash.replace(/^#/, "").split("/");
+  if (k === "car") return viewCar(id);
+  if (k === "ranks") return viewRanks();
+  if (k === "me") return viewMe();
+  return viewFeed();
+}
+async function boot() {
+  try { await refreshMe(); } catch (e) {
+    $app.replaceChildren(h("div", { class: "signin" }, h("h2", {}, "Can't reach the garage"), h("div", { class: "sub" }, e.message),
+      h("button", { class: "btn", onclick: boot }, "Try again")));
+    return;
+  }
+  if (ME && !location.hash) location.hash = ME.cars.length ? "#feed" : "#car";
+  route();
+}
+window.addEventListener("hashchange", route);
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});
+boot();
+</script>
+</body>
+</html>

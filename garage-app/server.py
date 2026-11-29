@@ -1,0 +1,750 @@
+#!/usr/bin/env python3
+"""Pit Brain Garage - small test server for a Raspberry Pi.
+
+Only uses the Python standard library (no pip installs).
+All data (database, photos, logs, backups) lives in GARAGE_DATA,
+which should be a folder on the USB drive.
+
+Run:  GARAGE_DATA=/mnt/garage-usb/garage-data python3 server.py
+"""
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import sys
+import threading
+import time
+from http import cookies
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATIC = os.path.join(HERE, "static")
+DATA = os.environ.get("GARAGE_DATA", os.path.join(HERE, "data"))
+PORT = int(os.environ.get("GARAGE_PORT", "8080"))
+HOST = os.environ.get("GARAGE_HOST", "0.0.0.0")
+
+# ---- storage caps (from the approved Pit Crew plan) ----
+MAX_BODY = 1_600_000            # biggest request we accept
+MAX_PHOTO = 450_000             # phone shrinks photos to ~300 KB before upload
+PHOTOS_PER_CAR = 20
+MAX_LOG = 512_000               # one wheelie / ride log file
+LOG_DAYS = 90                   # raw logs deleted after this
+FREE_HISTORY_DAYS = 7           # (not enforced while testing: everyone is Pit Crew)
+MIN_FREE_DISK = 1_000_000_000   # refuse uploads if USB has < 1 GB free
+MAX_CARS = 6
+MAX_TEXT = 500
+
+KINDS = {
+    "wheelie": {"label": "Longest wheelie", "unit": "s", "max": 120},
+    "jump": {"label": "Biggest jump", "unit": "s air", "max": 10},
+    "drive": {"label": "Drive time", "unit": "min", "max": 600},
+}
+
+DB_PATH = os.path.join(DATA, "garage.db")
+PHOTO_DIR = os.path.join(DATA, "photos")
+LOG_DIR = os.path.join(DATA, "logs")
+BACKUP_DIR = os.path.join(DATA, "backups")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS members(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, token TEXT UNIQUE NOT NULL,
+  is_admin INTEGER DEFAULT 0, founder_no INTEGER, created INTEGER);
+CREATE TABLE IF NOT EXISTS invites(
+  code TEXT PRIMARY KEY, name TEXT, is_admin INTEGER DEFAULT 0,
+  created_by INTEGER, used_by INTEGER, created INTEGER);
+CREATE TABLE IF NOT EXISTS cars(
+  id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, name TEXT NOT NULL,
+  model TEXT DEFAULT '', board TEXT DEFAULT '', firmware TEXT DEFAULT '',
+  battery TEXT DEFAULT '', upgrades TEXT DEFAULT '', photo_id INTEGER, created INTEGER);
+CREATE TABLE IF NOT EXISTS photos(
+  id INTEGER PRIMARY KEY, member_id INTEGER, car_id INTEGER, file TEXT,
+  bytes INTEGER, created INTEGER);
+CREATE TABLE IF NOT EXISTS scores(
+  id INTEGER PRIMARY KEY, car_id INTEGER NOT NULL, member_id INTEGER NOT NULL,
+  kind TEXT NOT NULL, value REAL NOT NULL, note TEXT DEFAULT '',
+  graph TEXT, log_file TEXT, log_name TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS posts(
+  id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, car_id INTEGER,
+  kind TEXT NOT NULL, score_id INTEGER, text TEXT DEFAULT '',
+  photo_id INTEGER, link TEXT DEFAULT '', created INTEGER);
+CREATE TABLE IF NOT EXISTS likes(post_id INTEGER, member_id INTEGER,
+  PRIMARY KEY(post_id, member_id));
+CREATE TABLE IF NOT EXISTS comments(
+  id INTEGER PRIMARY KEY, post_id INTEGER, member_id INTEGER, text TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS help(
+  id INTEGER PRIMARY KEY, member_id INTEGER, car_id INTEGER, note TEXT,
+  log_file TEXT, log_name TEXT, status TEXT DEFAULT 'open', created INTEGER);
+CREATE INDEX IF NOT EXISTS scores_kind ON scores(kind, value);
+CREATE INDEX IF NOT EXISTS posts_created ON posts(created);
+"""
+
+
+def now():
+    return int(time.time())
+
+
+def db():
+    con = sqlite3.connect(DB_PATH, timeout=10)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys=ON")
+    return con
+
+
+def rows(cur):
+    return [dict(r) for r in cur.fetchall()]
+
+
+def make_code():
+    alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+    raw = "".join(secrets.choice(alphabet) for _ in range(6))
+    return raw[:3] + "-" + raw[3:]
+
+
+def setup():
+    for d in (DATA, PHOTO_DIR, LOG_DIR, BACKUP_DIR):
+        os.makedirs(d, exist_ok=True)
+    con = db()
+    con.execute("PRAGMA journal_mode=WAL")
+    con.executescript(SCHEMA)
+    has_members = con.execute("SELECT COUNT(*) FROM members").fetchone()[0]
+    has_admin_invite = con.execute(
+        "SELECT code FROM invites WHERE is_admin=1 AND used_by IS NULL").fetchone()
+    if not has_members:
+        code = has_admin_invite["code"] if has_admin_invite else make_code()
+        if not has_admin_invite:
+            con.execute("INSERT INTO invites(code,name,is_admin,created) VALUES(?,?,1,?)",
+                        (code, "Matt", now()))
+        con.commit()
+        with open(os.path.join(DATA, "FIRST_INVITE.txt"), "w") as f:
+            f.write(code + "\n")
+        print(f"*** First sign-in code (admin): {code}", flush=True)
+    con.commit()
+    con.close()
+
+
+def disk_free():
+    try:
+        return shutil.disk_usage(DATA).free
+    except OSError:
+        return 0
+
+
+def folder_bytes(path):
+    total = 0
+    for root, _, files in os.walk(path):
+        for f in files:
+            try:
+                total += os.path.getsize(os.path.join(root, f))
+            except OSError:
+                pass
+    return total
+
+
+# ---------------- log parsing (wheelie CSV from the car page) ----------------
+ANGLE_HINTS = ("pitch", "nose", "angle", "deg", "p0")
+TIME_HINTS = ("t_ms", "ms", "time", "t")
+
+
+def graph_from_log(text):
+    """Best effort: find a nose-angle column and return up to 120 points."""
+    lines = [l for l in text.splitlines() if l.strip() and not l.startswith("#")]
+    if len(lines) < 3:
+        return None
+    sep = "," if lines[0].count(",") >= lines[0].count("\t") else "\t"
+    header = [h.strip().lower() for h in lines[0].split(sep)]
+    ai = ti = None
+    for hint in ANGLE_HINTS:
+        for i, h in enumerate(header):
+            if hint in h and ai is None:
+                ai = i
+        if ai is not None:
+            break
+    for hint in TIME_HINTS:
+        for i, h in enumerate(header):
+            if (h == hint or h.startswith(hint)) and ti is None and i != ai:
+                ti = i
+        if ti is not None:
+            break
+    if ai is None:
+        return None
+    pts = []
+    for l in lines[1:]:
+        parts = l.split(sep)
+        try:
+            a = float(parts[ai])
+            t = float(parts[ti]) if ti is not None else len(pts)
+        except (ValueError, IndexError):
+            continue
+        pts.append((t, a))
+    if len(pts) < 3:
+        return None
+    step = max(1, len(pts) // 120)
+    pts = pts[::step][:120]
+    t0 = pts[0][0]
+    return {"col": header[ai], "t": [round(p[0] - t0, 1) for p in pts],
+            "a": [round(p[1], 1) for p in pts]}
+
+
+def save_log(prefix, text):
+    name = f"{prefix}-{now()}-{secrets.token_hex(4)}.txt"
+    with open(os.path.join(LOG_DIR, name), "w", encoding="utf-8") as f:
+        f.write(text)
+    return name
+
+
+# ---------------- cleanup + backups (runs in background) ----------------
+def housekeeping():
+    while True:
+        try:
+            cutoff = now() - LOG_DAYS * 86400
+            con = db()
+            for r in con.execute("SELECT id, log_file FROM scores WHERE log_file IS NOT NULL AND created < ?", (cutoff,)):
+                try:
+                    os.remove(os.path.join(LOG_DIR, r["log_file"]))
+                except OSError:
+                    pass
+                con.execute("UPDATE scores SET log_file=NULL WHERE id=?", (r["id"],))
+            con.commit()
+            # nightly database backup, keep the last 7
+            stamp = time.strftime("%Y-%m-%d")
+            target = os.path.join(BACKUP_DIR, f"garage-{stamp}.db")
+            if not os.path.exists(target):
+                dst = sqlite3.connect(target)
+                con.backup(dst)
+                dst.close()
+                olds = sorted(f for f in os.listdir(BACKUP_DIR) if f.startswith("garage-"))
+                for f in olds[:-7]:
+                    os.remove(os.path.join(BACKUP_DIR, f))
+            con.close()
+        except Exception as e:  # never let cleanup kill the server
+            print("housekeeping error:", e, flush=True)
+        time.sleep(3600)
+
+
+# ---------------- HTTP ----------------
+class ApiError(Exception):
+    def __init__(self, status, msg):
+        super().__init__(msg)
+        self.status = status
+        self.msg = msg
+
+
+MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml",
+        ".json": "application/json", ".webmanifest": "application/manifest+json",
+        ".jpg": "image/jpeg", ".ico": "image/x-icon"}
+
+_join_tries = {}
+
+
+def clean(s, n=MAX_TEXT):
+    s = str(s or "").strip()
+    return s[:n]
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "PitBrainGarage/1"
+
+    def log_message(self, fmt, *args):
+        sys.stderr.write("%s %s\n" % (self.address_string(), fmt % args))
+
+    # ---- helpers ----
+    def send_json(self, obj, status=200, extra_headers=None):
+        body = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for k, v in (extra_headers or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def send_file(self, path, ctype, cache="no-cache"):
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except OSError:
+            return self.send_json({"error": "Not found"}, 404)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", cache)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > MAX_BODY:
+            raise ApiError(413, "That file is too big.")
+        return self.rfile.read(n) if n else b""
+
+    def json_body(self):
+        raw = self.body()
+        try:
+            return json.loads(raw or b"{}")
+        except ValueError:
+            raise ApiError(400, "Bad request")
+
+    def me(self, con, required=True):
+        c = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        tok = c["garage"].value if "garage" in c else ""
+        m = None
+        if tok:
+            m = con.execute("SELECT * FROM members WHERE token=?", (tok,)).fetchone()
+        if required and not m:
+            raise ApiError(401, "Please sign in with your code.")
+        return dict(m) if m else None
+
+    def own_car(self, con, me, car_id):
+        car = con.execute("SELECT * FROM cars WHERE id=?", (car_id,)).fetchone()
+        if not car or (car["member_id"] != me["id"] and not me["is_admin"]):
+            raise ApiError(403, "That's not your car.")
+        return dict(car)
+
+    def need_space(self):
+        if disk_free() < MIN_FREE_DISK:
+            raise ApiError(507, "The garage drive is almost full. Tell Matt.")
+
+    # ---- routing ----
+    def do_GET(self):
+        self.route("GET")
+
+    def do_POST(self):
+        self.route("POST")
+
+    def do_DELETE(self):
+        self.route("DELETE")
+
+    def route(self, method):
+        u = urlparse(self.path)
+        path = u.path
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        try:
+            if path.startswith("/api/"):
+                con = db()
+                try:
+                    return self.api(method, path[4:], q, con)
+                finally:
+                    con.close()
+            if method != "GET":
+                raise ApiError(405, "No")
+            m = re.fullmatch(r"/photos/(\d+)\.jpg", path)
+            if m:
+                return self.photo(int(m.group(1)))
+            if path in ("/", "/index.html") or path.startswith("/join/"):
+                return self.send_file(os.path.join(STATIC, "index.html"), MIME[".html"])
+            name = path.lstrip("/")
+            if re.fullmatch(r"[a-z0-9_\-]+\.[a-z]+", name or "-"):
+                ext = os.path.splitext(name)[1]
+                full = os.path.join(STATIC, name)
+                if ext in MIME and os.path.isfile(full):
+                    return self.send_file(full, MIME[ext])
+            raise ApiError(404, "Not found")
+        except ApiError as e:
+            self.send_json({"error": e.msg}, e.status)
+        except Exception as e:
+            print("error:", repr(e), flush=True)
+            self.send_json({"error": "Something broke on the garage server."}, 500)
+
+    def photo(self, pid):
+        con = db()
+        try:
+            self.me(con)
+            r = con.execute("SELECT file FROM photos WHERE id=?", (pid,)).fetchone()
+        finally:
+            con.close()
+        if not r:
+            raise ApiError(404, "Not found")
+        self.send_file(os.path.join(PHOTO_DIR, r["file"]), "image/jpeg", "private, max-age=86400")
+
+    # ---- API ----
+    def api(self, method, p, q, con):
+        # --- sign in ---
+        if p == "/join" and method == "POST":
+            ip = self.client_address[0]
+            tries = [t for t in _join_tries.get(ip, []) if t > now() - 600]
+            if len(tries) >= 10:
+                raise ApiError(429, "Too many tries. Wait 10 minutes.")
+            _join_tries[ip] = tries + [now()]
+            b = self.json_body()
+            code = clean(b.get("code"), 12).upper().replace(" ", "")
+            if len(code) == 6:
+                code = code[:3] + "-" + code[3:]
+            inv = con.execute("SELECT * FROM invites WHERE code=? AND used_by IS NULL", (code,)).fetchone()
+            if not inv:
+                raise ApiError(400, "That code didn't work. Check it with Matt.")
+            name = clean(b.get("name") or inv["name"], 30) or "Driver"
+            tok = secrets.token_urlsafe(32)
+            cur = con.execute("INSERT INTO members(name,token,is_admin,created) VALUES(?,?,?,?)",
+                              (name, tok, inv["is_admin"], now()))
+            con.execute("UPDATE invites SET used_by=? WHERE code=?", (cur.lastrowid, code))
+            con.commit()
+            ck = f"garage={tok}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"
+            if self.headers.get("X-Forwarded-Proto") == "https":
+                ck += "; Secure"
+            return self.send_json({"ok": True}, 200, {"Set-Cookie": ck})
+
+        me = self.me(con, required=(p != "/me"))
+        if p == "/me":
+            if not me:
+                return self.send_json({"signed_in": False, "kinds": KINDS})
+            cars = rows(con.execute("SELECT * FROM cars WHERE member_id=? ORDER BY id", (me["id"],)))
+            return self.send_json({"signed_in": True, "id": me["id"], "name": me["name"],
+                                   "is_admin": bool(me["is_admin"]), "founder_no": me["founder_no"],
+                                   "cars": cars, "kinds": KINDS})
+
+        if p == "/signout" and method == "POST":
+            return self.send_json({"ok": True}, 200, {"Set-Cookie": "garage=; Path=/; Max-Age=0"})
+
+        # --- cars ---
+        if p == "/cars" and method == "POST":
+            b = self.json_body()
+            car_id = b.get("id")
+            fields = {k: clean(b.get(k), 60) for k in ("name", "model", "board", "firmware", "battery")}
+            fields["upgrades"] = clean(b.get("upgrades"), 200)
+            if not fields["name"]:
+                raise ApiError(400, "Give your car a name.")
+            if car_id:
+                self.own_car(con, me, car_id)
+                con.execute("UPDATE cars SET name=?,model=?,board=?,firmware=?,battery=?,upgrades=? WHERE id=?",
+                            (*fields.values(), car_id))
+            else:
+                n = con.execute("SELECT COUNT(*) FROM cars WHERE member_id=?", (me["id"],)).fetchone()[0]
+                if n >= MAX_CARS:
+                    raise ApiError(400, f"Up to {MAX_CARS} cars for now.")
+                cur = con.execute("INSERT INTO cars(member_id,name,model,board,firmware,battery,upgrades,created) VALUES(?,?,?,?,?,?,?,?)",
+                                  (me["id"], *fields.values(), now()))
+                car_id = cur.lastrowid
+            con.commit()
+            return self.send_json({"ok": True, "id": car_id})
+
+        m = re.fullmatch(r"/cars/(\d+)", p)
+        if m and method == "GET":
+            cid = int(m.group(1))
+            car = con.execute("SELECT c.*, m.name AS owner FROM cars c JOIN members m ON m.id=c.member_id WHERE c.id=?", (cid,)).fetchone()
+            if not car:
+                raise ApiError(404, "No such car")
+            best = {}
+            for k in KINDS:
+                r = con.execute("SELECT MAX(value) v, COUNT(*) n FROM scores WHERE car_id=? AND kind=?", (cid, k)).fetchone()
+                best[k] = {"best": r["v"], "count": r["n"]}
+            photos = rows(con.execute("SELECT id FROM photos WHERE car_id=? ORDER BY id DESC", (cid,)))
+            recent = rows(con.execute("SELECT id,kind,value,note,created,graph IS NOT NULL AS has_graph FROM scores WHERE car_id=? ORDER BY id DESC LIMIT 20", (cid,)))
+            return self.send_json({"car": dict(car), "best": best, "photos": photos, "recent": recent,
+                                   "mine": car["member_id"] == me["id"]})
+
+        if m and method == "DELETE":
+            cid = int(m.group(1))
+            self.own_car(con, me, cid)
+            for r in con.execute("SELECT file FROM photos WHERE car_id=?", (cid,)):
+                try:
+                    os.remove(os.path.join(PHOTO_DIR, r["file"]))
+                except OSError:
+                    pass
+            for r in con.execute("SELECT log_file FROM scores WHERE car_id=? AND log_file IS NOT NULL", (cid,)):
+                try:
+                    os.remove(os.path.join(LOG_DIR, r["log_file"]))
+                except OSError:
+                    pass
+            con.execute("DELETE FROM likes WHERE post_id IN (SELECT id FROM posts WHERE car_id=?)", (cid,))
+            con.execute("DELETE FROM comments WHERE post_id IN (SELECT id FROM posts WHERE car_id=?)", (cid,))
+            for t in ("posts", "scores", "photos"):
+                con.execute(f"DELETE FROM {t} WHERE car_id=?", (cid,))
+            con.execute("DELETE FROM cars WHERE id=?", (cid,))
+            con.commit()
+            return self.send_json({"ok": True})
+
+        # --- photos (raw JPEG body, already shrunk by the phone) ---
+        if p == "/photos" and method == "POST":
+            self.need_space()
+            car = self.own_car(con, me, int(q.get("car_id", 0)))
+            data = self.body()
+            if len(data) > MAX_PHOTO:
+                raise ApiError(413, "Photo too big (the app should shrink it, try again).")
+            if not data.startswith(b"\xff\xd8"):
+                raise ApiError(400, "Photos must be JPEG.")
+            n = con.execute("SELECT COUNT(*) FROM photos WHERE car_id=?", (car["id"],)).fetchone()[0]
+            if n >= PHOTOS_PER_CAR:
+                raise ApiError(400, f"This car already has {PHOTOS_PER_CAR} photos. Delete one first.")
+            fname = f"{car['id']}-{now()}-{secrets.token_hex(4)}.jpg"
+            with open(os.path.join(PHOTO_DIR, fname), "wb") as f:
+                f.write(data)
+            cur = con.execute("INSERT INTO photos(member_id,car_id,file,bytes,created) VALUES(?,?,?,?,?)",
+                              (me["id"], car["id"], fname, len(data), now()))
+            if q.get("cover") == "1" or not car["photo_id"]:
+                con.execute("UPDATE cars SET photo_id=? WHERE id=?", (cur.lastrowid, car["id"]))
+            con.commit()
+            return self.send_json({"ok": True, "id": cur.lastrowid})
+
+        m = re.fullmatch(r"/photos/(\d+)", p)
+        if m and method == "DELETE":
+            ph = con.execute("SELECT * FROM photos WHERE id=?", (int(m.group(1)),)).fetchone()
+            if not ph:
+                raise ApiError(404, "Not found")
+            if ph["member_id"] != me["id"] and not me["is_admin"]:
+                raise ApiError(403, "Not your photo")
+            try:
+                os.remove(os.path.join(PHOTO_DIR, ph["file"]))
+            except OSError:
+                pass
+            con.execute("DELETE FROM photos WHERE id=?", (ph["id"],))
+            con.execute("UPDATE cars SET photo_id=NULL WHERE photo_id=?", (ph["id"],))
+            con.execute("UPDATE posts SET photo_id=NULL WHERE photo_id=?", (ph["id"],))
+            con.commit()
+            return self.send_json({"ok": True})
+
+        # --- scores ---
+        if p == "/scores" and method == "POST":
+            b = self.json_body()
+            car = self.own_car(con, me, int(b.get("car_id") or 0))
+            kind = b.get("kind")
+            if kind not in KINDS:
+                raise ApiError(400, "Pick wheelie, jump or drive time.")
+            try:
+                value = round(float(b.get("value")), 2)
+            except (TypeError, ValueError):
+                raise ApiError(400, "Type the time as a number, like 3.4")
+            if not (0 < value <= KINDS[kind]["max"]):
+                raise ApiError(400, "That number looks off.")
+            log_text = b.get("log_text") or ""
+            graph = log_file = None
+            if log_text:
+                self.need_space()
+                if len(log_text.encode()) > MAX_LOG:
+                    raise ApiError(413, "That log file is too big (512 KB max).")
+                graph = graph_from_log(log_text)
+                log_file = save_log(f"score-{car['id']}", log_text)
+            cur = con.execute("INSERT INTO scores(car_id,member_id,kind,value,note,graph,log_file,log_name,created) VALUES(?,?,?,?,?,?,?,?,?)",
+                              (car["id"], me["id"], kind, value, clean(b.get("note"), 200),
+                               json.dumps(graph) if graph else None, log_file,
+                               clean(b.get("log_name"), 80) or None, now()))
+            sid = cur.lastrowid
+            prev = con.execute("SELECT MAX(value) FROM scores WHERE car_id=? AND kind=? AND id<>?", (car["id"], kind, sid)).fetchone()[0]
+            pb = prev is None or value > prev
+            con.execute("INSERT INTO posts(member_id,car_id,kind,score_id,text,created) VALUES(?,?,?,?,?,?)",
+                        (me["id"], car["id"], "score", sid, "PB" if pb else "", now()))
+            con.commit()
+            return self.send_json({"ok": True, "id": sid, "personal_best": pb, "graph": bool(graph)})
+
+        m = re.fullmatch(r"/scores/(\d+)", p)
+        if m and method == "DELETE":
+            s = con.execute("SELECT * FROM scores WHERE id=?", (int(m.group(1)),)).fetchone()
+            if not s:
+                raise ApiError(404, "Not found")
+            if s["member_id"] != me["id"] and not me["is_admin"]:
+                raise ApiError(403, "Not yours")
+            if s["log_file"]:
+                try:
+                    os.remove(os.path.join(LOG_DIR, s["log_file"]))
+                except OSError:
+                    pass
+            for pr in con.execute("SELECT id FROM posts WHERE score_id=?", (s["id"],)).fetchall():
+                con.execute("DELETE FROM likes WHERE post_id=?", (pr["id"],))
+                con.execute("DELETE FROM comments WHERE post_id=?", (pr["id"],))
+            con.execute("DELETE FROM posts WHERE score_id=?", (s["id"],))
+            con.execute("DELETE FROM scores WHERE id=?", (s["id"],))
+            con.commit()
+            return self.send_json({"ok": True})
+
+        if p == "/ranks":
+            kind = q.get("kind", "wheelie")
+            if kind not in KINDS:
+                raise ApiError(400, "Unknown board")
+            since = now() - 7 * 86400 if q.get("range") == "week" else 0
+            agg = "SUM" if kind == "drive" else "MAX"
+            r = rows(con.execute(f"""
+                SELECT c.id car_id, c.name car, c.model, m.name driver, m.id member_id,
+                       {agg}(s.value) value, COUNT(*) runs
+                FROM scores s JOIN cars c ON c.id=s.car_id JOIN members m ON m.id=s.member_id
+                WHERE s.kind=? AND s.created>=?
+                GROUP BY c.id ORDER BY value DESC LIMIT 50""", (kind, since)))
+            return self.send_json({"kind": kind, "rows": r, "me": me["id"]})
+
+        # --- feed ---
+        if p == "/feed":
+            flt = q.get("filter", "all")
+            where, args = "", []
+            if flt in KINDS:
+                where, args = "WHERE s.kind=?", [flt]
+            elif flt == "builds":
+                where = "WHERE p.kind='build'"
+            before = int(q.get("before") or 0)
+            if before:
+                where += (" AND" if where else "WHERE") + " p.id<?"
+                args.append(before)
+            feed = rows(con.execute(f"""
+                SELECT p.*, m.name driver, c.name car, c.model car_model,
+                       s.kind score_kind, s.value score_value, s.note score_note, s.graph,
+                       (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id) likes,
+                       (SELECT COUNT(*) FROM likes l WHERE l.post_id=p.id AND l.member_id=?) liked,
+                       (SELECT COUNT(*) FROM comments x WHERE x.post_id=p.id) n_comments
+                FROM posts p JOIN members m ON m.id=p.member_id
+                LEFT JOIN cars c ON c.id=p.car_id LEFT JOIN scores s ON s.id=p.score_id
+                {where} ORDER BY p.id DESC LIMIT 30""", [me["id"]] + args))
+            for f in feed:
+                f["graph"] = json.loads(f["graph"]) if f["graph"] else None
+                f["mine"] = f["member_id"] == me["id"]
+            return self.send_json({"posts": feed, "now": now()})
+
+        if p == "/posts" and method == "POST":
+            b = self.json_body()
+            text = clean(b.get("text"))
+            link = clean(b.get("link"), 300)
+            if link and not re.match(r"https://", link):
+                raise ApiError(400, "Links must start with https://")
+            car_id = b.get("car_id")
+            if car_id:
+                self.own_car(con, me, int(car_id))
+            photo_id = b.get("photo_id")
+            if photo_id:
+                ph = con.execute("SELECT member_id FROM photos WHERE id=?", (int(photo_id),)).fetchone()
+                if not ph or ph["member_id"] != me["id"]:
+                    raise ApiError(400, "Bad photo")
+            if not (text or photo_id or link):
+                raise ApiError(400, "Write something or add a photo.")
+            cur = con.execute("INSERT INTO posts(member_id,car_id,kind,text,photo_id,link,created) VALUES(?,?,?,?,?,?,?)",
+                              (me["id"], car_id, "build", text, photo_id, link, now()))
+            con.commit()
+            return self.send_json({"ok": True, "id": cur.lastrowid})
+
+        m = re.fullmatch(r"/posts/(\d+)(/like|/comments)?", p)
+        if m:
+            pid = int(m.group(1))
+            post = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
+            if not post:
+                raise ApiError(404, "That post is gone.")
+            sub = m.group(2)
+            if sub == "/like" and method == "POST":
+                if con.execute("SELECT 1 FROM likes WHERE post_id=? AND member_id=?", (pid, me["id"])).fetchone():
+                    con.execute("DELETE FROM likes WHERE post_id=? AND member_id=?", (pid, me["id"]))
+                else:
+                    con.execute("INSERT INTO likes VALUES(?,?)", (pid, me["id"]))
+                con.commit()
+                return self.send_json({"ok": True})
+            if sub == "/comments" and method == "GET":
+                return self.send_json({"comments": rows(con.execute(
+                    "SELECT x.id,x.text,x.created,m.name driver FROM comments x JOIN members m ON m.id=x.member_id WHERE post_id=? ORDER BY x.id", (pid,)))})
+            if sub == "/comments" and method == "POST":
+                text = clean(self.json_body().get("text"), 300)
+                if not text:
+                    raise ApiError(400, "Empty comment")
+                con.execute("INSERT INTO comments(post_id,member_id,text,created) VALUES(?,?,?,?)", (pid, me["id"], text, now()))
+                con.commit()
+                return self.send_json({"ok": True})
+            if sub is None and method == "DELETE":
+                if post["member_id"] != me["id"] and not me["is_admin"]:
+                    raise ApiError(403, "Not your post")
+                con.execute("DELETE FROM likes WHERE post_id=?", (pid,))
+                con.execute("DELETE FROM comments WHERE post_id=?", (pid,))
+                con.execute("DELETE FROM posts WHERE id=?", (pid,))
+                con.commit()
+                return self.send_json({"ok": True})
+
+        # --- help requests ("Send my log for help") ---
+        if p == "/help" and method == "POST":
+            self.need_space()
+            b = self.json_body()
+            car_id = b.get("car_id")
+            if car_id:
+                self.own_car(con, me, int(car_id))
+            log_text = b.get("log_text") or ""
+            if len(log_text.encode()) > MAX_LOG:
+                raise ApiError(413, "That log file is too big (512 KB max).")
+            month_ago = now() - 30 * 86400
+            n = con.execute("SELECT COUNT(*) FROM help WHERE member_id=? AND created>?", (me["id"], month_ago)).fetchone()[0]
+            if n >= 1 and not me["is_admin"]:
+                raise ApiError(429, "Tune-up help is once a month. Message Matt if it's urgent.")
+            note = clean(b.get("note"), 1000)
+            if not (note or log_text):
+                raise ApiError(400, "Tell us what's wrong or attach a log.")
+            log_file = save_log(f"help-{me['id']}", log_text) if log_text else None
+            con.execute("INSERT INTO help(member_id,car_id,note,log_file,log_name,created) VALUES(?,?,?,?,?,?)",
+                        (me["id"], car_id, note, log_file, clean(b.get("log_name"), 80) or None, now()))
+            con.commit()
+            return self.send_json({"ok": True})
+
+        # --- admin (Matt) ---
+        if p.startswith("/admin"):
+            if not me["is_admin"]:
+                raise ApiError(403, "Admins only")
+            if p == "/admin" and method == "GET":
+                return self.send_json({
+                    "members": rows(con.execute("SELECT id,name,is_admin,founder_no,created FROM members ORDER BY id")),
+                    "invites": rows(con.execute("SELECT code,name,is_admin,created FROM invites WHERE used_by IS NULL ORDER BY created DESC")),
+                    "help": rows(con.execute("""SELECT h.*, m.name driver, c.name car FROM help h
+                        JOIN members m ON m.id=h.member_id LEFT JOIN cars c ON c.id=h.car_id ORDER BY h.id DESC LIMIT 50""")),
+                    "disk": {"free": disk_free(), "photos": folder_bytes(PHOTO_DIR),
+                             "logs": folder_bytes(LOG_DIR), "db": os.path.getsize(DB_PATH),
+                             "backups": folder_bytes(BACKUP_DIR), "data_dir": DATA},
+                })
+            if p == "/admin/invites" and method == "POST":
+                b = self.json_body()
+                code = make_code()
+                con.execute("INSERT INTO invites(code,name,is_admin,created_by,created) VALUES(?,?,?,?,?)",
+                            (code, clean(b.get("name"), 30), 1 if b.get("admin") else 0, me["id"], now()))
+                con.commit()
+                return self.send_json({"ok": True, "code": code})
+            m = re.fullmatch(r"/admin/invites/([A-Z0-9\-]+)", p)
+            if m and method == "DELETE":
+                con.execute("DELETE FROM invites WHERE code=? AND used_by IS NULL", (m.group(1),))
+                con.commit()
+                return self.send_json({"ok": True})
+            m = re.fullmatch(r"/admin/members/(\d+)", p)
+            if m and method == "POST":
+                b = self.json_body()
+                fn = b.get("founder_no")
+                con.execute("UPDATE members SET founder_no=? WHERE id=?",
+                            (int(fn) if fn not in (None, "") else None, int(m.group(1))))
+                con.commit()
+                return self.send_json({"ok": True})
+            m = re.fullmatch(r"/admin/help/(\d+)(/log|/done)", p)
+            if m:
+                h = con.execute("SELECT * FROM help WHERE id=?", (int(m.group(1)),)).fetchone()
+                if not h:
+                    raise ApiError(404, "Not found")
+                if m.group(2) == "/log" and method == "GET":
+                    if not h["log_file"]:
+                        raise ApiError(404, "No log (already deleted)")
+                    path = os.path.join(LOG_DIR, h["log_file"])
+                    with open(path, "rb") as f:
+                        data = f.read()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/plain; charset=utf-8")
+                    self.send_header("Content-Disposition", f'attachment; filename="help-{h["id"]}.txt"')
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                if m.group(2) == "/done" and method == "POST":
+                    if h["log_file"]:
+                        try:
+                            os.remove(os.path.join(LOG_DIR, h["log_file"]))
+                        except OSError:
+                            pass
+                    con.execute("UPDATE help SET status='done', log_file=NULL WHERE id=?", (h["id"],))
+                    con.commit()
+                    return self.send_json({"ok": True})
+
+        raise ApiError(404, "Not found")
+
+
+def main():
+    need = os.environ.get("GARAGE_REQUIRE_MOUNT")
+    if need and not os.path.ismount(need):
+        # Never fall back to the SD card: wait for the USB drive instead.
+        print(f"USB drive not mounted at {need} - not starting.", flush=True)
+        sys.exit(1)
+    setup()
+    threading.Thread(target=housekeeping, daemon=True).start()
+    srv = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f"Pit Brain Garage on port {PORT}, data in {DATA}", flush=True)
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

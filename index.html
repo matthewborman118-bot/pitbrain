@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Pit Brain Pro Stock: a plug-in brain board for 1/10 RC cars. Phone control over Wi-Fi, gyro slide catch, anti-flip, wheelies, addressable lights and self-driving preset ovals. 3 Founder spots.">
+<meta name="theme-color" content="#0a0c0f">
+<meta property="og:title" content="Pit Brain RC: Pro Stock board">
+<meta property="og:description" content="Pit Brain Pro Stock: a plug-in brain board for 1/10 RC cars. Phone control over Wi-Fi, gyro slide catch, anti-flip, wheelies, addressable lights and self-driving preset ovals. 3 Founder spots.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://matthewborman118-bot.github.io/pitbrain/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230a0c0f'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%23ffb01f' stroke-width='4' stroke-dasharray='3.5 2.2'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23ffb01f'/%3E%3C/svg%3E">
+<style>html,body{margin:0;padding:0}</style>
+<title>Pit Brain RC</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Saira+Condensed:ital,wght@0,600;0,700;0,800;0,900;1,800;1,900&family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: night garage. Full-bleed photo bands alternate with tight reading columns; LED glow colors (amber, cyan, brake red, underglow blue) are the only bright things on the page. Single dark look on purpose. */
+:root{
+  --bg:#0a0c0f; --bg2:#101419; --panel:#151a20; --line:#262d36;
+  --ink:#f3f5f7; --muted:#a2acb7; --dim:#6d7782;
+  --amber:#ffb01f; --amber-ink:#1d1300; --cyan:#2fe6cf; --red:#ff3344; --blue:#4a7dff;
+  --display:"Saira Condensed","Arial Narrow",Arial,sans-serif;
+  --body:"Barlow","Segoe UI",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  color-scheme:dark;
+}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:70px}
+body{background:var(--bg);color:var(--ink);font:400 17px/1.55 var(--body);overflow-x:hidden}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:60;background:rgba(10,12,15,.92)}
+.wrap{max-width:1180px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2,h3{font-family:var(--display);line-height:.95;margin:0;text-wrap:balance}
+h2{font-size:clamp(2.4rem,6vw,4.4rem);font-weight:900;font-style:italic;text-transform:uppercase;letter-spacing:-.01em}
+h3{font-size:1.45rem;font-weight:800;text-transform:uppercase;letter-spacing:.01em}
+p{margin:0}
+a{color:inherit}
+.eyebrow{font:700 .76rem/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--amber)}
+.muted{color:var(--muted)}
+.amber{color:var(--amber)}
+section{padding-block:clamp(56px,9vw,110px)}
+.head{display:grid;gap:14px;margin-bottom:40px;max-width:70ch}
+.head p:not(.eyebrow){color:var(--muted);font-size:1.08rem}
+
+/* nav */
+.nav{position:sticky;top:env(safe-area-inset-top,0px);z-index:50;background:rgba(10,12,15,.86);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.nav .wrap{display:flex;align-items:center;gap:20px;padding-block:10px}
+.logo{display:flex;align-items:center;gap:10px;text-decoration:none;font:900 italic 1.35rem/1 var(--display);letter-spacing:.02em;text-transform:uppercase;white-space:nowrap}
+.logo svg{width:30px;height:30px;flex:none}
+.logo small{font:700 .7rem var(--mono);color:var(--amber);letter-spacing:.12em;font-style:normal}
+.links{display:flex;gap:18px;margin-left:auto;font:600 .92rem var(--body)}
+.links a{text-decoration:none;color:var(--muted)}
+.links a:hover{color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;font:800 1.05rem/1 var(--display);letter-spacing:.08em;text-transform:uppercase;padding:15px 22px;border:0;border-radius:6px;background:var(--amber);color:var(--amber-ink);text-decoration:none;cursor:pointer;box-shadow:0 0 0 0 rgba(255,176,31,.5)}
+.btn:hover{filter:brightness(1.08);box-shadow:0 0 28px rgba(255,176,31,.45)}
+.btn:focus-visible,.links a:focus-visible,summary:focus-visible{outline:2px solid var(--cyan);outline-offset:3px}
+.btn.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--ink)}
+.btn.ghost:hover{box-shadow:inset 0 0 0 2px var(--cyan),0 0 24px rgba(47,230,207,.3);color:var(--cyan)}
+.btn.small{padding:11px 16px;font-size:.92rem}
+.btn.soon{opacity:.5;pointer-events:none}
+
+/* hero */
+.hero{position:relative;min-height:min(92vh,880px);display:grid;align-items:end;overflow:hidden;isolation:isolate;padding-block:120px 64px}
+.hero-bg{position:absolute;inset:0;z-index:-2;background:url(hero-semi.webp) 62% 60%/cover no-repeat}
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(10,12,15,.96) 0%,rgba(10,12,15,.82) 38%,rgba(10,12,15,.25) 72%,rgba(10,12,15,.55) 100%),linear-gradient(0deg,var(--bg) 0%,rgba(10,12,15,0) 35%)}
+.hero .wrap{display:grid;grid-template-columns:1.1fr .9fr;gap:30px;align-items:end;width:100%}
+.hero h1{font-weight:900;font-style:italic;text-transform:uppercase;font-size:clamp(4rem,13vw,9.6rem);letter-spacing:-.02em;line-height:.82}
+.hero h1 .l1{display:block;color:var(--ink);text-shadow:0 0 40px rgba(255,176,31,.25)}
+.hero h1 .l2{display:block;color:transparent;-webkit-text-stroke:2px var(--amber);font-size:.62em;letter-spacing:.01em;margin-top:.12em}
+.hero .lede{font-size:clamp(1.1rem,2vw,1.35rem);color:#d6dce2;max-width:36ch;margin-top:22px}
+.hero .ctas{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px}
+.chip{font:700 .78rem/1 var(--mono);letter-spacing:.06em;padding:9px 12px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:rgba(10,12,15,.55);backdrop-filter:blur(4px)}
+.chip b{color:var(--amber)}
+.hero-board{position:relative;justify-self:end;width:min(100%,430px)}
+.hero-board .rot{position:relative;transform:rotate(-6deg)}
+.hero-board img{display:block;width:100%;height:auto;border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.7),0 0 60px rgba(47,230,207,.18)}
+.hero-board .silk{position:absolute;left:52%;top:6.9%;font:italic 900 clamp(.7rem,2vw,1.3rem)/1 var(--display);color:#f3f5f2;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
+.tag{position:absolute;right:-6px;bottom:-14px;background:var(--red);color:#fff;font:900 italic 1rem/1 var(--display);text-transform:uppercase;letter-spacing:.06em;padding:10px 14px;border-radius:4px;transform:rotate(4deg);box-shadow:0 0 30px rgba(255,51,68,.5)}
+
+/* ticker */
+.ticker{background:var(--amber);color:var(--amber-ink);overflow:hidden;white-space:nowrap;border-block:2px solid #000;transform:rotate(-1.2deg);margin-block:-6px;position:relative;z-index:2}
+.ticker .run{display:inline-flex;gap:0;padding-block:12px;animation:tick 32s linear infinite}
+.ticker span{font:900 italic 1.4rem/1 var(--display);text-transform:uppercase;letter-spacing:.04em;padding-inline:22px}
+.ticker span::after{content:"\2605";margin-left:44px;font-size:.8em}
+@keyframes tick{to{transform:translateX(-50%)}}
+
+/* founder offer */
+.offer{background:radial-gradient(900px 400px at 85% 0%,rgba(74,125,255,.16),transparent 70%),radial-gradient(700px 400px at 0% 100%,rgba(255,51,68,.12),transparent 70%),var(--bg)}
+.offer-grid{display:grid;grid-template-columns:1.05fr .95fr;gap:28px;align-items:start}
+.pips{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font:700 .82rem var(--mono);color:var(--muted);margin-bottom:14px}
+.pips i{width:46px;height:12px;border-radius:3px;background:var(--line)}
+.pips i.on{background:var(--amber);box-shadow:0 0 14px rgba(255,176,31,.7)}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{position:relative;display:grid;gap:12px;align-content:start;padding:22px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
+.card.hot{border:2px solid var(--amber);box-shadow:0 0 40px rgba(255,176,31,.18)}
+.card .badge{position:absolute;top:-12px;left:18px;background:var(--amber);color:var(--amber-ink);font:800 .72rem/1 var(--mono);letter-spacing:.1em;padding:6px 9px;border-radius:4px;text-transform:uppercase}
+.amt{font:900 italic 3.2rem/1 var(--display)}
+.amt small{font:600 .85rem var(--body);font-style:normal;color:var(--muted);margin-left:8px}
+.perks{margin:0;padding:0;list-style:none;display:grid;gap:8px;font-size:.95rem;color:#d3d9df}
+.perks li{display:grid;grid-template-columns:18px 1fr;gap:8px}
+.perks li::before{content:"";width:10px;height:10px;margin-top:7px;border-radius:2px;background:var(--amber);transform:rotate(45deg)}
+.card:not(.hot) .perks li::before{background:var(--blue)}
+.card .btn{margin-top:6px;width:100%}
+.after{margin-top:18px;padding:18px;border-radius:12px;border:1px dashed rgba(47,230,207,.5);background:rgba(47,230,207,.05);display:grid;gap:10px;font-size:.95rem}
+.after .eyebrow{color:var(--cyan)}
+.after ul{margin:0;padding-left:20px;display:grid;gap:4px;color:#cfd6dc}
+.mail{color:var(--ink);font-weight:700;user-select:all}
+.copy{font:700 .72rem var(--mono);padding:4px 8px;border:1px solid var(--line);border-radius:4px;background:var(--bg2);color:var(--ink);cursor:pointer;margin-left:4px}
+.ledmap{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.ledmap figure{margin:0;position:relative}
+.ledmap img{display:block;width:100%;height:auto;border-radius:10px}
+.ledmap figcaption{position:absolute;left:10px;bottom:10px;font:800 .75rem var(--mono);background:rgba(0,0,0,.7);padding:5px 8px;border-radius:4px;letter-spacing:.06em}
+.free{margin-top:16px;color:var(--muted);font-size:.95rem}
+
+/* features bento */
+.bento{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:minmax(200px,auto);gap:14px}
+.tile{position:relative;overflow:hidden;border-radius:14px;background:var(--panel);border:1px solid var(--line);padding:22px;display:flex;flex-direction:column;justify-content:flex-end;gap:8px;min-width:0}
+.tile p{color:var(--muted);font-size:.97rem}
+.tile.photo{color:#fff;border:0;min-height:300px}
+.tile.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;transition:transform .6s}
+.tile.photo:hover img{transform:scale(1.05)}
+.tile.photo::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.88) 0%,rgba(0,0,0,.25) 55%,rgba(0,0,0,0) 100%);z-index:0}
+.tile.photo>*:not(img){position:relative;z-index:1}
+.tile.photo p{color:#dfe4e9}
+.w2{grid-column:span 2}.h2{grid-row:span 2}
+.icon{width:44px;height:44px;border-radius:10px;display:grid;place-items:center;margin-bottom:auto;background:rgba(255,176,31,.12);color:var(--amber)}
+.icon svg{width:26px;height:26px}
+.icon.c{background:rgba(47,230,207,.12);color:var(--cyan)}
+.icon.r{background:rgba(255,51,68,.12);color:var(--red)}
+.icon.b{background:rgba(74,125,255,.14);color:var(--blue)}
+.cells{display:flex;gap:6px;margin-bottom:auto}
+.cells i{width:34px;height:54px;border:2px solid var(--muted);border-radius:5px;position:relative}
+.cells i::before{content:"";position:absolute;top:-6px;left:10px;width:10px;height:4px;background:var(--muted);border-radius:1px}
+.cells i::after{content:"";position:absolute;left:3px;right:3px;bottom:3px;border-radius:2px;background:var(--cyan);height:var(--f,80%)}
+.cells i.low::after{background:var(--red)}
+
+/* oval */
+.oval{background:var(--bg2);border-block:1px solid var(--line)}
+.oval .wrap{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
+.track{width:100%;height:auto;display:block}
+.track .lane{fill:none;stroke:#1f262e;stroke-width:46}
+.track .edge{fill:none;stroke:#39424d;stroke-width:2;stroke-dasharray:10 10}
+.track .path{fill:none;stroke:var(--amber);stroke-width:3;stroke-dasharray:6 10;opacity:.6}
+.knobs{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-top:22px}
+.knob{padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.knob span{display:block;font:700 .7rem var(--mono);letter-spacing:.1em;color:var(--dim);text-transform:uppercase}
+.knob b{font:800 1.3rem var(--display)}
+.note{margin-top:16px;font-size:.92rem;color:var(--muted);border-left:3px solid var(--amber);padding-left:12px}
+
+/* tour */
+.stop{display:grid;grid-template-columns:320px 1fr;gap:48px;align-items:center;padding-block:34px}
+.stop+.stop{border-top:1px solid var(--line)}
+.stop.flip{grid-template-columns:1fr 320px}
+.stop.flip .phone{order:2}
+.phone{position:relative;border:11px solid #000;outline:1px solid #2b333c;border-radius:34px;overflow:hidden;background:#000;max-height:560px;box-shadow:0 30px 70px rgba(0,0,0,.6),0 0 50px rgba(74,125,255,.15)}
+.phone img{display:block;width:100%;height:auto}
+.phone.short{max-height:none}
+.stoptext{display:grid;gap:12px;min-width:0;max-width:62ch}
+.stoptext .num{font:900 italic 4.5rem/.8 var(--display);color:transparent;-webkit-text-stroke:1.5px var(--line)}
+.stoptext p:not(.eyebrow){color:var(--muted)}
+.bul{margin:0;padding-left:20px;display:grid;gap:7px;color:#cfd6dc}
+.bul b{color:var(--ink)}
+.minis{display:flex;flex-wrap:wrap;gap:14px;align-items:flex-end;margin-top:6px}
+.minis figure{margin:0;display:grid;gap:5px}
+.minis img{border-radius:10px;height:120px;width:auto;max-width:100%;object-fit:contain;background:#1a1f25}
+.minis figcaption{font-size:.8rem;color:var(--dim)}
+.strip{background:#302115;display:flex;justify-content:center;overflow:hidden}
+.strip img{display:block;height:110px;width:auto;max-width:none}
+
+/* garage gallery */
+.gallery{columns:3 280px;column-gap:14px}
+.gallery figure{break-inside:avoid;margin:0 0 14px;position:relative;border-radius:12px;overflow:hidden;background:var(--panel)}
+.gallery img,.gallery video{display:block;width:100%;height:auto}
+.gallery video{aspect-ratio:9/16;background:#000}
+.gallery figcaption{position:absolute;left:0;right:0;bottom:0;padding:30px 14px 12px;background:linear-gradient(0deg,rgba(0,0,0,.85),transparent);font:700 .85rem var(--body);pointer-events:none}
+.gallery figure.vid figcaption{position:static;background:var(--panel);padding:10px 14px}
+.gallery .label{font:800 .7rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--red);display:block;margin-bottom:3px}
+.gallery-note{margin-top:8px;color:var(--dim);font-size:.9rem}
+
+/* specs */
+.two{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:start}
+.tablebox{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.97rem}
+th,td{text-align:left;padding:12px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:700 .74rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--dim);width:38%;padding-right:12px}
+.box{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.box li{display:grid;grid-template-columns:46px 1fr;gap:12px;align-items:center;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.box b{font:900 italic 1.5rem var(--display);color:var(--amber)}
+
+/* founders plates */
+.plates{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(5,1fr);gap:14px}
+.plate{position:relative;display:grid;gap:6px;align-content:start;padding:20px 18px;border-radius:12px;background:linear-gradient(160deg,#1b2129,#11151a);border:1px solid var(--line);overflow:hidden}
+.plate .no{font:900 italic 3.2rem/.9 var(--display);color:transparent;-webkit-text-stroke:1.5px var(--dim)}
+.plate.taken{border-color:var(--amber)}
+.plate.taken .no{color:var(--amber);-webkit-text-stroke:0;text-shadow:0 0 24px rgba(255,176,31,.45)}
+.plate b{font:800 1.2rem var(--display);text-transform:uppercase}
+.plate span{font-size:.88rem;color:var(--muted)}
+.plate::after{content:"";position:absolute;right:-20px;top:-20px;width:80px;height:80px;border-radius:50%;border:10px solid rgba(255,255,255,.03)}
+
+/* steps, log, faq, terms */
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;counter-reset:s}
+.steps li{counter-increment:s;display:grid;gap:8px;align-content:start;padding:20px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}
+.steps li::before{content:"0" counter(s);font:900 italic 2.4rem/1 var(--display);color:var(--line)}
+.steps li.now{border-color:var(--amber)}
+.steps li.now::before{color:var(--amber)}
+.steps li.now::after{content:"We are here";font:800 .72rem var(--mono);color:var(--amber);text-transform:uppercase;letter-spacing:.1em}
+.steps p{color:var(--muted);font-size:.95rem}
+.log{list-style:none;margin:0;padding:0}
+.log li{display:grid;grid-template-columns:8em 1fr;column-gap:16px;padding:12px 0 12px 22px;border-left:2px solid var(--line);position:relative}
+.log li::before{content:"";position:absolute;left:-8px;top:16px;width:14px;height:14px;border-radius:50%;background:var(--bg);border:2px solid var(--line)}
+.log li.ok::before{background:var(--cyan);border-color:var(--cyan);box-shadow:0 0 12px var(--cyan)}
+.log li.cur::before{background:var(--amber);border-color:var(--amber);box-shadow:0 0 12px var(--amber)}
+.log .d{grid-row:span 2;font:700 .76rem var(--mono);color:var(--dim);padding-top:3px}
+.log li>span:last-child{color:var(--muted);font-size:.94rem}
+.faq details{border-bottom:1px solid var(--line);padding-block:16px}
+.faq summary{cursor:pointer;font:700 1.08rem var(--body);list-style:none;display:flex;justify-content:space-between;gap:12px}
+.faq summary::after{content:"+";font:800 1.4rem/1 var(--display);color:var(--amber)}
+.faq details[open] summary::after{content:"\2013"}
+.faq details p{margin-top:10px;color:var(--muted)}
+.terms{margin:0;padding-left:18px;display:grid;gap:10px;font-size:.95rem;color:var(--muted)}
+.terms b{color:var(--ink)}
+
+/* final cta + footer */
+.final{position:relative;overflow:hidden;isolation:isolate;text-align:left}
+.final-bg{position:absolute;inset:0;z-index:-2;background:url(g-car3.webp) center/cover}
+.final::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(10,12,15,.95),rgba(10,12,15,.6))}
+.final h2{max-width:14ch}
+.final .ctas{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}
+footer{border-top:1px solid var(--line);padding-block:34px;color:var(--dim);font-size:.9rem}
+footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-between;align-items:center}
+
+@media (max-width:980px){
+  .links{display:none}
+  .nav .btn{margin-left:auto}
+  .hero .wrap,.offer-grid,.oval .wrap,.two{grid-template-columns:1fr}
+  .hero-board{justify-self:start;width:min(80%,360px)}
+  .bento{grid-template-columns:1fr 1fr}
+  .stop,.stop.flip{grid-template-columns:1fr}
+  .stop.flip .phone{order:0}
+  .phone{max-width:300px;max-height:480px}
+  .plates{grid-template-columns:repeat(3,1fr)}
+  .steps{grid-template-columns:1fr 1fr}
+}
+@media (max-width:560px){
+  .cards,.bento{grid-template-columns:1fr}
+  .w2{grid-column:auto}.h2{grid-row:auto}
+  .plates{grid-template-columns:1fr 1fr}
+  .steps{grid-template-columns:1fr}
+  .hero{padding-block:90px 48px;min-height:0}
+  .hero-bg{background-position:70% 50%}
+  .logo small{display:none}
+  .log li{grid-template-columns:1fr}
+  .log .d{grid-row:auto}
+}
+@media (prefers-reduced-motion:reduce){
+  .ticker .run{animation:none}
+  .car-dot{display:none}
+  html{scroll-behavior:auto}
+  .tile.photo img{transition:none}
+}
+</style>
+</head>
+<body>
+
+
+<nav class="nav" aria-label="Main">
+  <div class="wrap">
+    <a class="logo" href="#top" aria-label="Pit Brain RC home">
+      <svg viewBox="0 0 40 40" aria-hidden="true"><path fill="#ffb01f" d="M20 2l3 4.2 5-1.6.6 5.2 5 1.7-1.9 4.8 3.3 4-3.9 3.5 1.2 5.1-5.2.6-1.9 4.9-4.6-2.5L20 38l-3-4.2-5 1.6-.6-5.2-5-1.7 1.9-4.8L5 19.7l3.9-3.5-1.2-5.1 5.2-.6 1.9-4.9 4.6 2.5z"/><circle cx="20" cy="20" r="10" fill="#0a0c0f"/><path fill="#ffb01f" d="M22 10l-7 11h5l-2 9 7-11h-5z"/></svg>
+      <span><span data-company>Pit Brain RC</span></span>
+    </a>
+    <div class="links">
+      <a href="#features">Features</a><a href="#oval">Ovals</a><a href="#tour">Tour</a><a href="#garage">Garage</a><a href="#founders">Founders</a><a href="#faq">FAQ</a>
+    </div>
+    <a class="btn small" href="#claim">Claim a spot</a>
+  </div>
+</nav>
+
+<header class="hero" id="top">
+  <div class="hero-bg" role="img" aria-label="A small black semi truck on a garage floor with bright headlights and blue underglow"></div>
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">Plug-in brain for 1/10 RC cars · First run now open</p>
+      <h1><span class="l1" data-brand>Pit Brain</span><span class="l2" data-model>Pro Stock</span></h1>
+      <p class="lede">Gyro slide catch, anti-flip, wheelies, self-driving ovals, per-cell battery watch and full working lights. All set from your phone. Your radio stays right where it is.</p>
+      <div class="ctas">
+        <a class="btn" href="#claim">Claim a Founder spot</a>
+        <a class="btn ghost" href="#tour">See how it works</a>
+      </div>
+      <div class="chips">
+        <span class="chip"><b>2.40</b> × 2.40 in</span>
+        <span class="chip"><b>2S–4S</b> LiPo</span>
+        <span class="chip"><b>6-axis</b> gyro</span>
+        <span class="chip"><b>12</b> LEDs in Founder kit</span>
+        <span class="chip">Wi-Fi <b>phone page</b></span>
+      </div>
+    </div>
+    <div class="hero-board">
+      <div class="rot"><img src="board.webp" width="800" height="800" alt="The Pit Brain Pro Stock circuit board: Wi-Fi module, USB-C, gyro and plugs along the edges">
+      <span class="silk" data-brand aria-hidden="true">Pit Brain</span></div>
+      <span class="tag">Only 3 Founder spots</span>
+    </div>
+  </div>
+</header>
+
+<div class="ticker" aria-hidden="true"><div class="run">
+  <span>Slide catch</span><span>Anti-flip</span><span>Wheelies</span><span>Self-driving ovals</span><span>Per-cell battery</span><span>12 LEDs</span><span>Phone page, no app</span><span>Keeps your radio</span>
+  <span>Slide catch</span><span>Anti-flip</span><span>Wheelies</span><span>Self-driving ovals</span><span>Per-cell battery</span><span>12 LEDs</span><span>Phone page, no app</span><span>Keeps your radio</span>
+</div></div>
+
+<main>
+<section class="offer" id="claim">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow">First run · 5 boards</p>
+      <h2>Get in on board #003</h2>
+      <p>We're building just 5 boards first. #001 and #002 stay with our team for testing. #003, #004 and #005 go to three Founders. Everyone else can back the project and hold a place in line for the next run.</p>
+    </div>
+    <div class="offer-grid">
+      <div>
+        <div class="pips" id="pips"><i></i><i></i><i></i><span id="pips-t">0 of 3 Founder spots claimed</span></div>
+        <div class="cards">
+          <div class="card hot">
+            <span class="badge">Only 3</span>
+            <p class="eyebrow">Founder spot</p>
+            <p class="amt">$75<small>later price about $119</small></p>
+            <ul class="perks">
+              <li>One of the first boards made, numbered #003 to #005</li>
+              <li>12 addressable LEDs, wired to fit your car</li>
+              <li>Harness and the battery adapter you need</li>
+              <li>Your name on the Founders wall</li>
+              <li>Pit Crew: first look at new features and a Founder badge on your phone page</li>
+              <li>Ships within 3 months of the board order, or full refund</li>
+            </ul>
+            <a class="btn pay" id="pay-founder" href="#" target="_blank" rel="noopener">Claim a Founder spot</a>
+          </div>
+          <div class="card">
+            <p class="eyebrow" style="color:var(--blue)">Back the project</p>
+            <p class="amt">Any<small>from $5</small></p>
+            <ul class="perks">
+              <li>Helps pay for the first run</li>
+              <li>Your place on the next-in-line list, kept in the order you joined</li>
+              <li>First chance to buy from the next run</li>
+              <li>A donation doesn't buy a board and isn't refunded</li>
+            </ul>
+            <a class="btn ghost pay" id="pay-donate" href="#" target="_blank" rel="noopener">Donate</a>
+          </div>
+        </div>
+        <p class="free">Not ready to pay? Join the list for free: email <span class="mail" data-email>[business email]</span><button type="button" class="copy" id="copy">Copy</button> and say "add me".</p>
+      </div>
+      <div class="after">
+        <p class="eyebrow">Founders: after you claim a spot</p>
+        <p>Email <span class="mail" data-email>[business email]</span> so we can build your kit to fit your car:</p>
+        <ul>
+          <li>Your car, make and model</li>
+          <li>Where you want the 12 lights, with rough wire lengths from the board, or say you'll place them yourself</li>
+          <li>Your battery: LiPo or NiMH, 2S, 3S or 4S, and the plug type</li>
+        </ul>
+        <p>Easiest: a front and back photo with the spots numbered, like this.</p>
+        <div class="ledmap">
+          <figure><img src="led-front.webp" width="825" height="1100" loading="lazy" alt="Front of a truck body with LED spots 1 to 6 circled: four headlights and two fog lights"><figcaption>FRONT 1–6</figcaption></figure>
+          <figure><img src="led-rear.webp" width="825" height="1100" loading="lazy" alt="Rear of a truck body with LED spots 7 to 12 circled: third brake lights and four tail lights"><figcaption>REAR 7–12</figcaption></figure>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow">What it does</p>
+      <h2>Your car, with a brain in the pits</h2>
+      <p>One small board sits next to your receiver. It feels every slide, watches every cell and runs every light, and you set it all up from your phone.</p>
+    </div>
+    <div class="bento">
+      <div class="tile photo w2 h2">
+        <img src="g-stampede.webp" width="825" height="1100" loading="lazy" alt="Blue Traxxas Stampede with headlights and fog lights on">
+        <p class="eyebrow">Real lights</p>
+        <h3>Headlights, brake, reverse, blinkers</h3>
+        <p>Two light outputs for addressable LEDs. Brake lights when you pull back, reverse lights when you back up, blinkers that follow your steering, underglow in any color.</p>
+      </div>
+      <div class="tile">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 16c3-6 9-9 16-8"/><path d="M16 4l4 4-4 4"/></svg></div>
+        <h3>Slide catch</h3>
+        <p>The gyro feels the tail step out and counter-steers for you.</p>
+      </div>
+      <div class="tile">
+        <div class="icon r"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 18h18"/><path d="M6 18l3-8h7l2 8"/><path d="M12 3v4"/></svg></div>
+        <h3>Anti-flip</h3>
+        <p>Eases throttle before the nose goes over backwards.</p>
+      </div>
+      <div class="tile">
+        <div class="cells" aria-hidden="true"><i style="--f:86%"></i><i style="--f:84%"></i><i style="--f:85%"></i><i class="low" style="--f:30%"></i></div>
+        <h3>Every cell, 2S–4S</h3>
+        <p>Reads each LiPo cell through the balance plug and warns before one gets hurt.</p>
+      </div>
+      <div class="tile">
+        <div class="icon c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 17l5-1 6-8 4 1"/><circle cx="6" cy="18" r="2.5"/><circle cx="17" cy="11" r="2.5"/></svg></div>
+        <h3>Wheelies</h3>
+        <p>Holds the nose up and learns your car's balance point by itself.</p>
+      </div>
+      <div class="tile photo w2">
+        <img src="g-ecx-color.webp" width="825" height="1100" loading="lazy" alt="Green ECX truck glowing with green and blue lights" style="object-position:50% 70%">
+        <p class="eyebrow">Phone page, no app</p>
+        <h3>Change colors from your phone</h3>
+        <p>The board makes its own Wi-Fi. Open the page, pick colors, flip switches, watch your volts.</p>
+      </div>
+      <div class="tile">
+        <div class="icon b"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="7" height="10" rx="2"/><rect x="14" y="7" width="7" height="10" rx="2"/><path d="M10 12h4"/></svg></div>
+        <h3>Keeps your radio</h3>
+        <p>A Y harness at your receiver. Transmitter, servo and ESC stay put.</p>
+      </div>
+      <div class="tile">
+        <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 20h16"/></svg></div>
+        <h3>Updates over Wi-Fi</h3>
+        <p>New features land from the phone page. No cables, no reflashing tools.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="strip" aria-hidden="true"><img src="truck_banner.gif" width="513" height="162" alt=""></div>
+
+<section class="oval" id="oval">
+  <div class="wrap">
+    <div>
+      <p class="eyebrow">Built in, no extra parts</p>
+      <h2 style="margin-top:14px">Self-driving ovals</h2>
+      <p class="muted" style="margin-top:16px;font-size:1.08rem">Set the straight length, how tight the turns are, speed, laps and direction on the phone page. Press start and the car drives the oval by itself, using its gyro to know when it has turned half a circle. Touch the sticks any time to take back control.</p>
+      <div class="knobs">
+        <div class="knob"><span>Straight</span><b>12 ft</b></div>
+        <div class="knob"><span>Turns</span><b>Wide</b></div>
+        <div class="knob"><span>Speed</span><b>40%</b></div>
+        <div class="knob"><span>Laps</span><b>10</b></div>
+        <div class="knob"><span>Direction</span><b>Left</b></div>
+      </div>
+      <p class="note">Example settings. It drives by timing and the gyro, not by seeing the track, so laps won't be perfect every time.</p>
+    </div>
+    <svg class="track" viewBox="0 0 520 300" role="img" aria-label="Animated drawing of a car lapping an oval track">
+      <rect x="0" y="0" width="520" height="300" rx="18" fill="#0c0f13"/>
+      <path class="lane" d="M150 60 H370 A90 90 0 0 1 370 240 H150 A90 90 0 0 1 150 60 Z"/>
+      <path class="edge" d="M150 37 H370 A113 113 0 0 1 370 263 H150 A113 113 0 0 1 150 37 Z"/>
+      <path class="edge" d="M150 83 H370 A67 67 0 0 1 370 217 H150 A67 67 0 0 1 150 83 Z"/>
+      <path id="racing" class="path" d="M150 60 H370 A90 90 0 0 1 370 240 H150 A90 90 0 0 1 150 60 Z"/>
+      <text x="260" y="156" text-anchor="middle" fill="#6d7782" font-family="JetBrains Mono, monospace" font-size="13" letter-spacing="2">LAP 3 / 10</text>
+      <g class="car-dot">
+        <g>
+          <circle r="16" fill="#ffb01f" opacity=".25"/>
+          <rect x="-11" y="-6" width="22" height="12" rx="3" fill="#ffb01f"/>
+          <rect x="6" y="-5" width="4" height="10" rx="1" fill="#fff"/>
+          <animateMotion dur="6s" repeatCount="indefinite" rotate="auto"><mpath href="#racing"/></animateMotion>
+        </g>
+      </g>
+    </svg>
+  </div>
+</section>
+
+<section id="tour">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow">Take the tour</p>
+      <h2>Everything lives on your phone</h2>
+      <p>Turn the car on, join its Wi-Fi, and open the page. No app store and no account. These are real screens from our cars.</p>
+    </div>
+
+    <div class="stop">
+      <div class="phone"><img src="shot-drive.webp" width="600" height="1000" loading="lazy" alt="Drive screen with an animated truck, speed dial, battery percent, nose angle and top speed"></div>
+      <div class="stoptext">
+        <span class="num" aria-hidden="true">01</span>
+        <p class="eyebrow">Drive screen</p>
+        <h3>Your car, live</h3>
+        <p>A little truck on the screen steers, bounces and pops wheelies when your real car does. Under it are a speed dial, battery percent and volts, how far the nose is up, and your top speed for the run.</p>
+        <div class="minis">
+          <figure><img src="truck_live.gif" width="368" height="288" loading="lazy" alt="Animated red truck that leans and spins its wheels with the real car"><figcaption>Moves with the real car</figcaption></figure>
+          <figure><img src="truck_3d_steer.gif" width="513" height="134" loading="lazy" alt="Animated truck turning its front wheels left and right"><figcaption>Front wheels follow your steering</figcaption></figure>
+        </div>
+      </div>
+    </div>
+
+    <div class="stop flip">
+      <div class="phone"><img src="shot-lights.webp" width="600" height="1013" loading="lazy" alt="Lights card with on switch, brightness slider, light mode, rainbow when parked and three favorite slots"></div>
+      <div class="stoptext">
+        <span class="num" aria-hidden="true">02</span>
+        <p class="eyebrow">Lights</p>
+        <h3>Real car lights, your colors</h3>
+        <ul class="bul">
+          <li>Headlights, tail, brake, reverse and blinkers that follow your steering</li>
+          <li>Underglow in any color, with its own brightness</li>
+          <li>Rainbow light show when the car sits still</li>
+          <li>Save 3 favorite looks and switch with one tap</li>
+          <li>Low battery flashes right on the car</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="stop">
+      <div class="phone"><img src="shot-switches.webp" width="600" height="1000" loading="lazy" alt="Switches list: lights, light show, battery reading, low battery limits, gyro, anti-flip, wheelie mode, traction help and spin catch"></div>
+      <div class="stoptext">
+        <span class="num" aria-hidden="true">03</span>
+        <p class="eyebrow">Switches</p>
+        <h3>One switch per feature</h3>
+        <p>Every helper has its own on/off switch with a one-line explanation. Turn on what you want and leave the rest off. With everything off, your sticks pass straight through.</p>
+        <ul class="bul">
+          <li><b>Anti-flip</b> brakes before the car goes over backwards</li>
+          <li><b>Wheelie mode</b> holds the nose up</li>
+          <li><b>Traction help</b> eases off when the tires spin on launch</li>
+          <li><b>Spin catch</b> counter-steers when the back end steps out</li>
+          <li><b>Self-driving ovals</b> runs laps by itself</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="stop flip">
+      <div class="phone short"><img src="shot-battery.webp" width="600" height="439" loading="lazy" alt="Battery card showing 8.30 volts and a meter correction box"></div>
+      <div class="stoptext">
+        <span class="num" aria-hidden="true">04</span>
+        <p class="eyebrow">Battery</p>
+        <h3>Know before it dies</h3>
+        <p>Volts and a fuel gauge on the page, and on the <span data-model>Pro Stock</span> every LiPo cell read on its own. Pick your battery type once. Low-battery limits can slow the car, flash the lights, then stop it before a cell is hurt, or you can leave them off and decide yourself.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="garage" style="background:var(--bg2)">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow">In our garage</p>
+      <h2>Lights on, brains in</h2>
+      <p>Our own test cars, from a 1/10 monster truck to a palm-sized semi, running the <span data-brand>Pit Brain</span> software on our earlier hand-built boards.</p>
+    </div>
+    <div class="gallery">
+      <figure><img src="g-ecx-white.webp" width="825" height="1100" loading="lazy" alt="Green ECX monster truck with a bright white light bar"><figcaption><span class="label">ECX 1/10</span>White light bar</figcaption></figure>
+      <figure><img src="g-car3.webp" width="1100" height="825" loading="lazy" alt="Orange number 3 race car with blue underglow and red tail lights"><figcaption><span class="label">Car #3</span>Tail lights and underglow</figcaption></figure>
+      <figure class="vid"><video src="race-targeting.mp4" poster="poster1.jpg" controls playsinline muted preload="none" width="720" height="1280"></video><figcaption><span class="label">Race night</span>Two cars, one endless race</figcaption></figure>
+      <figure><img src="g-stampede-rear.webp" width="825" height="1100" loading="lazy" alt="Rear of the blue Traxxas Stampede with red tail and third brake lights"><figcaption><span class="label">Stampede</span>Tail and third brake light</figcaption></figure>
+      <figure><img src="g-semi.webp" width="1100" height="825" loading="lazy" alt="Small 3D-printed semi with white headlights and blue underglow"><figcaption><span class="label">Mini semi</span>Headlights and underglow</figcaption></figure>
+      <figure><img src="g-ecx-rear.webp" width="825" height="1100" loading="lazy" alt="Rear of the green ECX truck with four red tail lights"><figcaption><span class="label">ECX 1/10</span>Four-light tail bar</figcaption></figure>
+      <figure class="vid"><video src="race-two-cars.mp4" poster="poster2.jpg" controls playsinline muted preload="none" width="720" height="1280"></video><figcaption><span class="label">Race night</span>Who's winning this one?</figcaption></figure>
+      <figure><img src="g-ecx-color.webp" width="825" height="1100" loading="lazy" alt="Green ECX truck with green and blue lights picked from the phone"><figcaption><span class="label">ECX 1/10</span>Colors picked on the phone</figcaption></figure>
+    </div>
+    <p class="gallery-note">The race-night videos use an overhead camera and race computer we built at home. That camera system isn't in the box.</p>
+  </div>
+</section>
+
+<section>
+  <div class="wrap two">
+    <div>
+      <div class="head"><p class="eyebrow">Specs</p><h2>The board</h2></div>
+      <div class="tablebox"><table>
+        <tr><th>Size</th><td>2.40 × 2.40 in, 4-layer, factory assembled</td></tr>
+        <tr><th>Brain</th><td>ESP32-WROOM-32E Wi-Fi module (FCC-certified module)</td></tr>
+        <tr><th>Gyro</th><td>6-axis accelerometer and gyro</td></tr>
+        <tr><th>Battery</th><td>2S to 4S LiPo, XT30 power in, 4S balance plug</td></tr>
+        <tr><th>Cell sensing</th><td>Every cell, 16-bit reading</td></tr>
+        <tr><th>Radio side</th><td>Steering and throttle in/out, one 6-pin plug</td></tr>
+        <tr><th>Lights</th><td>2 outputs, own power switch and fuse</td></tr>
+        <tr><th>Also</th><td>USB-C, RGB status light, buzzer, MODE button</td></tr>
+        <tr><th>Updates</th><td>Over Wi-Fi from the phone page</td></tr>
+      </table></div>
+    </div>
+    <div>
+      <div class="head"><p class="eyebrow">Founder kit</p><h2>In the box</h2></div>
+      <ul class="box">
+        <li><b>1×</b><span><span data-brand>Pit Brain</span> <span data-model>Pro Stock</span> board, numbered and tested before it ships</span></li>
+        <li><b>12×</b><span>Addressable LEDs, wired to the spots you send us</span></li>
+        <li><b>1×</b><span>Receiver Y harness, plugs pre-fitted</span></li>
+        <li><b>1×</b><span>Battery adapter to match your pack</span></li>
+        <li><b>1×</b><span>Quick-start card with a QR link to setup videos</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="founders" style="background:var(--bg2)">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow">The Founders wall</p>
+      <h2>Five boards, five names</h2>
+      <p>Every first-run board is numbered, and every number has a name.</p>
+    </div>
+    <ol class="plates">
+      <li class="plate taken"><span class="no">#001</span><b>Matt Borman</b><span>Designer and builder. Keeps #001 for testing.</span></li>
+      <li class="plate taken"><span class="no">#002</span><b>Dan</b><span>Founding partner and test driver, Traxxas Slash on 3S.</span></li>
+      <li class="plate" data-slot="0"><span class="no">#003</span><b>Open</b><span>Founder spot</span></li>
+      <li class="plate" data-slot="1"><span class="no">#004</span><b>Open</b><span>Founder spot</span></li>
+      <li class="plate" data-slot="2"><span class="no">#005</span><b>Open</b><span>Founder spot</span></li>
+    </ol>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="head"><p class="eyebrow">How it works</p><h2>Small first run, then the line</h2></div>
+    <ol class="steps">
+      <li class="now"><h3>Founders and backers</h3><p>3 Founder spots open. Anyone can donate for a place in line.</p></li>
+      <li><h3>Order 5 boards</h3><p>Made and fully assembled at the factory.</p></li>
+      <li><h3>Test hard</h3><p>Driven in our own cars. Founder boards ship only after they pass.</p></li>
+      <li><h3>Next run</h3><p>The line gets first chance to buy, in the order people joined.</p></li>
+    </ol>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap two">
+    <div>
+      <div class="head"><p class="eyebrow">Progress</p><h2>Where the first run is</h2></div>
+      <ol class="log">
+        <li class="ok"><span class="d">Nov 28, 2026</span><b>Board design finished</b><span>Factory files checked and ready to order.</span></li>
+        <li class="cur"><span class="d">Now</span><b>Founder spots open</b><span>3 spots. Donations open for the line.</span></li>
+        <li><span class="d">Next</span><b>Order placed</b><span>5 boards, fully assembled.</span></li>
+        <li><span class="d">Later</span><b>Boards arrive</b><span>Photos posted here.</span></li>
+        <li><span class="d">Later</span><b>Testing</b><span>Driven in our own cars, results posted.</span></li>
+        <li><span class="d">Later</span><b>Founder boards ship</b><span>Numbered #003 to #005.</span></li>
+      </ol>
+    </div>
+    <div id="faq">
+      <div class="head"><p class="eyebrow">Questions</p><h2>Before you sign up</h2></div>
+      <div class="faq">
+        <details><summary>Will it fit my car?</summary><p>If your car has a separate receiver and ESC (most 1/10 hobby-grade cars), yes. Cars with a combined receiver/ESC get their own boards later.</p></details>
+        <details><summary>Do I need to solder?</summary><p>No. Every part and plug is fitted at the factory. You plug in the harness, the battery lead and the balance lead.</p></details>
+        <details><summary>Does it drive the car by itself?</summary><p>Only the preset ovals, and you can take over with the sticks any time. Everything else helps you drive. The race-night videos use our own camera system, which isn't in the box.</p></details>
+        <details><summary>Can I turn the help off?</summary><p>Yes. Every feature has its own switch on the phone page, and your sticks pass straight through when everything is off.</p></details>
+        <details><summary>When will Founders get a board?</summary><p>After the 5 boards arrive and pass our testing, within 3 months of the board order. If we can't ship by then, you can choose a full refund.</p></details>
+        <details><summary>What if the boards fail testing?</summary><p>We fix the design and order again. Founders can wait for the fixed board or take a full refund.</p></details>
+        <details><summary>Can I get a donation back?</summary><p>No. Donations are gifts that help pay for the first run, and they aren't tax deductible. They do keep your place in line.</p></details>
+        <details><summary>What will the board cost later?</summary><p>We plan about $119. People in line hear the final price first.</p></details>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="terms" style="padding-top:0">
+  <div class="wrap">
+    <div class="head"><p class="eyebrow">The fine print</p><h2 style="font-size:clamp(1.8rem,4vw,2.6rem)">Terms</h2></div>
+    <ul class="terms">
+      <li><b>Founder kit.</b> Board, harness, 12 LEDs and the adapter for your battery. After paying, email us your car, light spots and battery so we can build it to fit.</li>
+      <li><b>Founder spots.</b> 3 spots at $75, one per person, numbered #003 to #005 in the order paid. A Founder board ships only after it passes our testing. You get a full refund if the first run fails testing and you don't want to wait, or if we can't ship within 3 months of the board order.</li>
+      <li><b>Donations.</b> A donation is a gift to the project. It doesn't buy a board, it isn't refunded, and it isn't tax deductible. It keeps your place in line.</li>
+      <li><b>Place in line.</b> The list gets first chance to buy from the next run, in the order people joined. Buying is never required.</li>
+      <li><b>Safety.</b> This is hobby electronics for RC cars. Follow LiPo battery safety, and use auto features only in a clear space.</li>
+      <li><b>Payments.</b> Handled by Stripe. We never see your card number.</li>
+      <li><b>Questions.</b> Email <span data-email>[business email]</span>.</li>
+      <li><span data-brand>Pit Brain</span> is a working name and may change before boards ship.</li>
+    </ul>
+  </div>
+</section>
+
+<section class="final">
+  <div class="final-bg" role="img" aria-label="Orange number 3 race car glowing with blue underglow"></div>
+  <div class="wrap">
+    <p class="eyebrow">Three spots. Five boards. One first run.</p>
+    <h2 style="margin-top:14px">Put a brain in your car</h2>
+    <div class="ctas">
+      <a class="btn pay-founder-dup" href="#claim">Claim a Founder spot</a>
+      <a class="btn ghost" href="#claim">Back the project</a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 <span data-company>Pit Brain RC</span> · Designed by Matt Borman</span>
+    <span><span data-email>[business email]</span> · Payments by Stripe</span>
+  </div>
+</footer>
+
+<script>
+/* ===== Edit these to update the site ===== */
+const BRAND = "Pit Brain";
+const MODEL = "Pro Stock";
+const COMPANY = "Pit Brain RC";
+const EMAIL = "pitbrain.rc@gmail.com";
+const FOUNDER_LINK = "https://buy.stripe.com/fZu4gsfcGe1kgr9bVP00000";
+const DONATE_LINK = "https://donate.stripe.com/28EfZa2pU1eyej1e3X00002";
+const FOUNDERS = [];   // names of paid Founders in order, e.g. ["Alex R."] -> fills #003, #004, #005
+/* ========================================= */
+const set = (sel, v) => { if (v) document.querySelectorAll(sel).forEach(e => e.textContent = v); };
+set("[data-brand]", BRAND); set("[data-model]", MODEL); set("[data-company]", COMPANY); set("[data-email]", EMAIL);
+
+const claimed = Math.min(FOUNDERS.length, 3);
+function wire(id, link, soonText){
+  const a = document.getElementById(id);
+  if (link && link.startsWith("https://")) a.href = link;
+  else { a.removeAttribute("href"); a.setAttribute("aria-disabled","true"); a.classList.add("soon"); a.textContent = soonText; }
+}
+wire("pay-founder", claimed >= 3 ? "" : FOUNDER_LINK, claimed >= 3 ? "All 3 Founder spots taken" : "Founder spots open soon");
+wire("pay-donate", DONATE_LINK, "Donations open soon");
+document.querySelectorAll("#pips i").forEach((p, k) => p.classList.toggle("on", k < claimed));
+document.getElementById("pips-t").textContent = claimed + " of 3 Founder spots claimed";
+document.querySelectorAll(".plate[data-slot]").forEach(pl => {
+  const n = FOUNDERS[+pl.dataset.slot];
+  if (n) { pl.classList.add("taken"); pl.querySelector("b").textContent = n; pl.querySelector("span:last-child").textContent = "Founder"; }
+});
+const copyBtn = document.getElementById("copy");
+if (!EMAIL) copyBtn.hidden = true;
+copyBtn.addEventListener("click", () => {
+  const ok = () => { copyBtn.textContent = "Copied"; setTimeout(() => copyBtn.textContent = "Copy", 1500); };
+  try { navigator.clipboard.writeText(EMAIL).then(ok, () => {}); } catch(e) {}
+});
+</script>
+
+</body>
+</html>

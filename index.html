@@ -62,7 +62,17 @@ section{padding-block:clamp(56px,9vw,110px)}
 
 /* hero */
 .hero{position:relative;min-height:min(92vh,880px);display:grid;align-items:end;overflow:hidden;isolation:isolate;padding-block:120px 64px}
-.hero-bg{position:absolute;inset:0;z-index:-2;background:url(hero-semi.webp) 62% 60%/cover no-repeat}
+/* bands */
+.band{position:relative;isolation:isolate;min-height:min(70vh,620px);display:flex;align-items:flex-end;overflow:hidden}
+.band .bg{position:absolute;inset:0;z-index:-2;background-size:cover;background-repeat:no-repeat}
+.band::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,rgba(10,12,15,.92) 0%,rgba(10,12,15,.25) 45%,rgba(10,12,15,.1) 70%,var(--bg) 100%)}
+.band .wrap{width:100%;padding-block:0 56px}
+.band h2{font-family:var(--display);font-weight:900;font-style:italic;text-transform:uppercase;font-size:clamp(2.2rem,6vw,4.4rem);line-height:.9;max-width:16ch;text-shadow:0 4px 30px rgba(0,0,0,.7)}
+.band p{color:#d6dce2;max-width:46ch;margin-top:12px;font-size:1.1rem;text-shadow:0 2px 14px rgba(0,0,0,.8)}
+.band .eyebrow{text-shadow:0 2px 10px rgba(0,0,0,.8)}
+@media (max-width:560px){.band{min-height:420px}}
+.hero-bg{position:absolute;inset:0;z-index:-2;background:url(hero-ecx-wide.webp) 100% 50%/cover no-repeat}
+@media (max-width:720px){.hero-bg{background-image:url(hero-ecx-night.webp);background-position:50% 20%}}
 .hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(10,12,15,.96) 0%,rgba(10,12,15,.82) 38%,rgba(10,12,15,.25) 72%,rgba(10,12,15,.55) 100%),linear-gradient(0deg,var(--bg) 0%,rgba(10,12,15,0) 35%)}
 .hero .wrap{display:grid;grid-template-columns:1.1fr .9fr;gap:30px;align-items:end;width:100%}
 .hero h1{font-weight:900;font-style:italic;text-transform:uppercase;font-size:clamp(4rem,13vw,9.6rem);letter-spacing:-.02em;line-height:.82}
@@ -253,7 +263,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
   .plates{grid-template-columns:1fr 1fr}
   .steps{grid-template-columns:1fr}
   .hero{padding-block:90px 48px;min-height:0}
-  .hero-bg{background-position:70% 50%}
+  .hero-bg{background-position:50% 20%}
   .logo small{display:none}
   .log li{grid-template-columns:1fr}
   .log .d{grid-row:auto}
@@ -372,6 +382,11 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
   </div>
 </section>
 
+<section class="band" aria-label="Your colors">
+  <div class="bg" style="background-image:url(band-ecx-colors.webp);background-position:50% 50%"></div>
+  <div class="wrap"><p class="eyebrow">Your colors</p><h2>Every light, any color</h2><p>Pick a color for each spot from your phone. Headlights, fog lights, underglow and tail lights all get their own.</p></div>
+</section>
+
 <section id="features">
   <div class="wrap">
     <div class="head">
@@ -427,6 +442,11 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
 </section>
 
 <div class="strip" aria-hidden="true"><img src="truck_banner.gif" width="513" height="162" alt=""></div>
+
+<section class="band" aria-label="Not just trucks">
+  <div class="bg" style="background-image:url(hero-semi.webp);background-position:62% 60%"></div>
+  <div class="wrap"><p class="eyebrow">Not just trucks</p><h2>Big truck or tiny semi</h2><p>Our 3D-printed mini semi runs the same brain: headlights, underglow and all the smarts from the phone page.</p></div>
+</section>
 
 <section class="oval" id="oval">
   <div class="wrap">
@@ -538,12 +558,14 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
     </div>
     <div class="gallery">
       <figure><img src="g-ecx-white.webp" width="825" height="1100" loading="lazy" alt="Green ECX monster truck with a bright white light bar"><figcaption><span class="label">ECX 1/10</span>White light bar</figcaption></figure>
+      <figure><img src="g-ecx-night-front.webp" width="825" height="1100" loading="lazy" alt="Green ECX truck from the front with a red and green light bar and colored tire glow"><figcaption><span class="label">ECX 1/10</span>Red and green light bar, set from the phone</figcaption></figure>
       <figure><img src="g-car3.webp" width="1100" height="825" loading="lazy" alt="Orange number 3 race car with blue underglow and red tail lights"><figcaption><span class="label">Car #3</span>Tail lights and underglow</figcaption></figure>
       <figure class="vid"><video src="race-targeting.mp4" poster="poster1.jpg" controls playsinline muted preload="none" width="720" height="1280"></video><figcaption><span class="label">Race night</span>Two cars, one endless race</figcaption></figure>
       <figure><img src="g-stampede-rear.webp" width="825" height="1100" loading="lazy" alt="Rear of the blue Traxxas Stampede with red tail and third brake lights"><figcaption><span class="label">Stampede</span>Tail and third brake light</figcaption></figure>
       <figure><img src="g-semi.webp" width="1100" height="825" loading="lazy" alt="Small 3D-printed semi with white headlights and blue underglow"><figcaption><span class="label">Mini semi</span>Headlights and underglow</figcaption></figure>
       <figure><img src="g-ecx-rear.webp" width="825" height="1100" loading="lazy" alt="Rear of the green ECX truck with four red tail lights"><figcaption><span class="label">ECX 1/10</span>Four-light tail bar</figcaption></figure>
       <figure class="vid"><video src="race-two-cars.mp4" poster="poster2.jpg" controls playsinline muted preload="none" width="720" height="1280"></video><figcaption><span class="label">Race night</span>Who's winning this one?</figcaption></figure>
+      <figure><img src="g-ecx-night-white.webp" width="825" height="1100" loading="lazy" alt="Green ECX truck at night with bright white headlights on the floor"><figcaption><span class="label">ECX 1/10</span>White headlights and amber corners</figcaption></figure>
       <figure><img src="g-ecx-color.webp" width="825" height="1100" loading="lazy" alt="Green ECX truck with green and blue lights picked from the phone"><figcaption><span class="label">ECX 1/10</span>Colors picked on the phone</figcaption></figure>
     </div>
     <p class="gallery-note">The race-night videos use an overhead camera and race computer we built at home. That camera system isn't in the box.</p>
@@ -579,6 +601,11 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
       </ul>
     </div>
   </div>
+</section>
+
+<section class="band" aria-label="Lights that work">
+  <div class="bg" style="background-image:url(band-ecx-white.webp);background-position:50% 50%"></div>
+  <div class="wrap"><p class="eyebrow">Lights that work</p><h2>Real headlights. Real brake lights.</h2><p>Twelve addressable LEDs placed where you want them, wired to the spots you send us.</p></div>
 </section>
 
 <section id="case">

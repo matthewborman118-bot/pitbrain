@@ -73,9 +73,9 @@ section{padding-block:clamp(56px,9vw,110px)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px}
 .chip{font:700 .78rem/1 var(--mono);letter-spacing:.06em;padding:9px 12px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:rgba(10,12,15,.55);backdrop-filter:blur(4px)}
 .chip b{color:var(--amber)}
-.hero-board{position:relative;justify-self:end;width:min(100%,430px)}
-.hero-board .rot{position:relative;transform:rotate(-6deg)}
-.hero-board img{display:block;width:100%;height:auto;border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.7),0 0 60px rgba(47,230,207,.18)}
+.hero-board{position:relative;justify-self:end;align-self:center;width:min(112%,560px);margin-right:-4%}
+.hero-board .rot{position:relative}
+.hero-board img{display:block;width:100%;height:auto;filter:drop-shadow(0 26px 40px rgba(0,0,0,.75)) drop-shadow(0 0 50px rgba(47,230,207,.16))}
 .hero-board .silk{position:absolute;left:52%;top:6.9%;font:italic 900 clamp(.7rem,2vw,1.3rem)/1 var(--display);color:#f3f5f2;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
 .tag{position:absolute;right:-6px;bottom:-14px;background:var(--red);color:#fff;font:900 italic 1rem/1 var(--display);text-transform:uppercase;letter-spacing:.06em;padding:10px 14px;border-radius:4px;transform:rotate(4deg);box-shadow:0 0 30px rgba(255,51,68,.5)}
 
@@ -235,7 +235,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
   .links{display:none}
   .nav .btn{margin-left:auto}
   .hero .wrap,.offer-grid,.oval .wrap,.two{grid-template-columns:1fr}
-  .hero-board{justify-self:start;width:min(80%,360px)}
+  .hero-board{justify-self:start;width:min(100%,480px);margin-right:0}
   .bento{grid-template-columns:1fr 1fr}
   .stop,.stop.flip{grid-template-columns:1fr}
   .stop.flip .phone{order:0}
@@ -298,8 +298,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
       </div>
     </div>
     <div class="hero-board">
-      <div class="rot"><img src="board.webp" width="800" height="800" alt="The Pit Brain Pro Stock circuit board: Wi-Fi module, USB-C, gyro and plugs along the edges">
-      <span class="silk" data-brand aria-hidden="true">Pit Brain</span></div>
+      <div class="rot"><img src="board3d.webp" width="1200" height="752" alt="3D view of the Pit Brain Pro Stock board: yellow XT30 battery plug, two 3-pin light plugs, 6-pin RC harness and 5-pin balance plugs, USB-C, small sensor plugs and the ESP32 Wi-Fi module"></div>
       <span class="tag">Only 3 Founder spots</span>
     </div>
   </div>

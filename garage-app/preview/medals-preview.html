@@ -1,0 +1,43 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0d110f;color:#eef2ee;font-family:Inter,system-ui,sans-serif}
+.wrap{max-width:1000px;margin:0 auto;padding:28px 20px}
+h1,h2{font-family:"Chakra Petch",sans-serif;margin:0}
+h1{font-size:30px} h1 span{color:#ff8a4c}
+.sub{color:#8e9a93;font-size:14px;margin:6px 0 22px}
+h2{font-size:19px;margin:26px 0 4px}
+.grp{color:#8e9a93;font-size:13px;margin-bottom:12px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.m{background:#171d1a;border:1px solid rgba(255,255,255,.07);border-radius:18px;padding:14px 10px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:4px}
+.m b{font-family:"Chakra Petch",sans-serif;font-size:16px}
+.m .how{font-size:12px;color:#b9c3bc;line-height:1.35;min-height:32px}
+.r{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:6px;margin-top:4px}
+.Common{background:#2a2016;color:#e0a77a}.Rare{background:#122436;color:#7fc4ff}.Epic{background:#2c2410;color:#ffcc66}.Legendary{background:#241338;color:#c9a2ff}
+.case{margin-top:30px;background:#171d1a;border:1px solid rgba(255,255,255,.07);border-radius:22px;padding:18px;max-width:420px}
+.case .row{display:flex;align-items:center;justify-content:space-between}
+.shelf{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:10px;justify-items:center}
+.shelf div{font-size:11px;color:#b9c3bc;text-align:center;margin-top:-4px}
+.two{display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start}
+.feed{margin-top:30px;background:#171d1a;border:1px solid rgba(255,255,255,.07);border-radius:22px;padding:18px;max-width:420px;display:flex;gap:14px;align-items:center}
+</style></head><body><div class="wrap">
+<h1>PIT BRAIN <span>MEDALS</span></h1>
+<div class="sub">Preview for Matt. Every medal is drawn by the app, so they look sharp on any phone and take no storage.</div>
+<div id="out"></div>
+<div class="two">
+<div class="case"><div class="row"><h2 style="margin:0">Medal case</h2><span style="color:#8e9a93;font-size:13px">5 of 12</span></div>
+<div style="color:#8e9a93;font-size:13px;margin-top:4px">How it looks on a profile. Tap one to see when it was won.</div>
+<div class="shelf" id="shelf"></div></div>
+<div class="feed" id="feed"></div>
+</div>
+</div>
+<script src="../static/medals.js"></script>
+<script>
+const groups=[["drive","Driving medals","Anyone can earn these. The car sends the proof, so nobody types anything."],["crew","Pit Crew medals","Only for Pit Crew subscribers: weekly crowns, monthly challenges, and a year bar for each year."],["award","Awards","Given by Pit Brain for founders and event winners. Can't be bought."]];
+let html="";
+for(const [g,t,d] of groups){html+=`<h2>${t}</h2><div class="grp">${d}</div><div class="grid">`+MEDALS.filter(m=>m.group===g).map(m=>`<div class="m">${medalSvg(m,110)}<b>${m.name}</b><div class="how">${m.how}</div><span class="r ${m.rarity}">${m.rarity}</span></div>`).join("")+"</div>";}
+document.getElementById("out").innerHTML=html;
+const have=["first_lift","five_sec","century","crown","founder"];
+document.getElementById("shelf").innerHTML=MEDALS.slice(0,8).concat(MEDALS.slice(10,12)).slice(0,8).map(m=>`<div>${medalSvg(m,78,!have.includes(m.id))}<div>${m.name}</div></div>`).join("");
+document.getElementById("feed").innerHTML=medalSvg(MEDALS.find(m=>m.id==="crown"),70)+`<div><div style="font-size:15px"><b>Matt</b> <span style="color:#b9c3bc">earned a medal</span></div><div style="font-family:'Chakra Petch';font-size:22px;font-weight:700;color:#ffcc66">Crown Taker</div><div style="color:#8e9a93;font-size:13px">Took 1st place · longest wheelie 7.2 s</div></div>`;
+</script></body></html>

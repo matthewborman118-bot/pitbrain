@@ -82,6 +82,10 @@ CREATE TABLE IF NOT EXISTS help(
 CREATE TABLE IF NOT EXISTS messages(
   id INTEGER PRIMARY KEY, from_id INTEGER NOT NULL, to_id INTEGER NOT NULL,
   text TEXT NOT NULL, created INTEGER, read_at INTEGER);
+CREATE TABLE IF NOT EXISTS medals(
+  id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, medal_id TEXT NOT NULL,
+  period TEXT NOT NULL DEFAULT '', detail TEXT DEFAULT '', earned INTEGER, given_by INTEGER,
+  UNIQUE(member_id, medal_id, period));
 CREATE INDEX IF NOT EXISTS messages_pair ON messages(to_id, from_id, id);
 CREATE INDEX IF NOT EXISTS scores_kind ON scores(kind, value);
 CREATE INDEX IF NOT EXISTS posts_created ON posts(created);
@@ -105,6 +109,80 @@ def feed_rows(con, me_id, where="", args=(), limit=30):
         f["graph"] = json.loads(f["graph"]) if f["graph"] else None
         f["mine"] = f["member_id"] == me_id
     return feed
+
+
+# ---- medals (the pictures live in static/medals.js) ----
+# auto: checked whenever a car sends a run. weekly_champ: checked hourly. The rest are given by an admin.
+MEDAL_IDS = ["first_lift", "five_sec", "ten_sec", "century", "road_warrior", "crown", "big_air",
+             "weekly_champ", "challenge", "pit_crew", "founder", "champion"]
+GIVEN_MEDALS = ["challenge", "pit_crew", "founder", "champion", "weekly_champ"]
+REPEATABLE = {"weekly_champ", "challenge", "champion"}
+TZ_OFFSET = int(os.environ.get("GARAGE_TZ_OFFSET", -6 * 3600))  # weeks run Monday-Sunday, Matt's time
+
+
+def member_progress(con, mid):
+    r = con.execute("""SELECT
+        COALESCE(SUM(kind='wheelie'), 0) wheelies, MAX(CASE WHEN kind='wheelie' THEN value END) best_wheelie,
+        COALESCE(SUM(CASE WHEN kind='drive' THEN value END), 0) drive_min,
+        MAX(CASE WHEN kind='jump' THEN value END) best_jump
+        FROM scores WHERE member_id=?""", (mid,)).fetchone()
+    return dict(r)
+
+
+def give_medal(con, mid, medal_id, detail="", period="", quiet=False, given_by=None, when=None):
+    """Adds the medal if this driver doesn't have it yet (for this period). Returns True if new."""
+    cur = con.execute("INSERT OR IGNORE INTO medals(member_id,medal_id,period,detail,earned,given_by) VALUES(?,?,?,?,?,?)",
+                      (mid, medal_id, period, detail, when or now(), given_by))
+    if cur.rowcount and not quiet:
+        con.execute("INSERT INTO posts(member_id,kind,text,link,created) VALUES(?,?,?,?,?)",
+                    (mid, "medal", medal_id, detail[:200], when or now()))
+    return bool(cur.rowcount)
+
+
+def check_medals(con, mid, quiet=False):
+    p = member_progress(con, mid)
+    bw, n, dm, bj = p["best_wheelie"] or 0, p["wheelies"], p["drive_min"], p["best_jump"] or 0
+    if n >= 1:
+        give_medal(con, mid, "first_lift", "First wheelie sent by the car", quiet=quiet)
+    if bw >= 5:
+        give_medal(con, mid, "five_sec", f"Held a {bw:.1f} s wheelie", quiet=quiet)
+    if bw >= 10:
+        give_medal(con, mid, "ten_sec", f"Held a {bw:.1f} s wheelie", quiet=quiet)
+    if n >= 100:
+        give_medal(con, mid, "century", f"{n} wheelies sent by the car", quiet=quiet)
+    if dm >= 600:
+        give_medal(con, mid, "road_warrior", f"{dm / 60:.1f} hours driven", quiet=quiet)
+    if bj >= 1:
+        give_medal(con, mid, "big_air", f"{bj:.1f} s of air", quiet=quiet)
+    for k in ("wheelie", "jump"):  # holds 1st place all time
+        r = con.execute("SELECT member_id, value FROM scores WHERE kind=? ORDER BY value DESC, created LIMIT 1", (k,)).fetchone()
+        if r and r["member_id"] == mid:
+            what = "longest wheelie" if k == "wheelie" else "biggest jump"
+            give_medal(con, mid, "crown", f"1st place · {what} {r['value']:.1f} s", quiet=quiet)
+    m = con.execute("SELECT founder_no FROM members WHERE id=?", (mid,)).fetchone()
+    if m and m["founder_no"]:
+        give_medal(con, mid, "founder", f"Founder #{m['founder_no']:03d}", quiet=quiet)
+
+
+def week_start(t):
+    local_day = (t + TZ_OFFSET) // 86400
+    monday = local_day - ((local_day + 3) % 7)  # 1970-01-01 was a Thursday
+    return monday * 86400 - TZ_OFFSET
+
+
+def check_weekly(con):
+    """After each week ends, the #1 driver on each board gets Weekly Champion (everyone is Pit Crew while testing)."""
+    end = week_start(now())
+    start = end - 7 * 86400
+    label = time.strftime("%b %-d", time.gmtime(start + TZ_OFFSET))
+    for k in KINDS:
+        agg = "SUM" if k == "drive" else "MAX"
+        r = con.execute(f"""SELECT member_id, {agg}(value) v FROM scores WHERE kind=? AND created>=? AND created<?
+                            GROUP BY member_id ORDER BY v DESC LIMIT 1""", (k, start, end)).fetchone()
+        if r:
+            val = f"{r['v'] / 60:.1f} h" if k == "drive" and r["v"] >= 60 else (f"{r['v']:.0f} min" if k == "drive" else f"{r['v']:.1f} s")
+            give_medal(con, r["member_id"], "weekly_champ", f"Week of {label} · {KINDS[k]['label'].lower()} {val}",
+                       period=f"{start}-{k}", when=end)
 
 
 def unread_count(con, me_id):
@@ -147,6 +225,8 @@ def setup():
         if col not in cols:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS scores_ext ON scores(car_id, ext_id)")
+    for (mid,) in con.execute("SELECT id FROM members").fetchall():
+        check_medals(con, mid, quiet=True)  # medals already earned before medals existed: no feed flood
     has_members = con.execute("SELECT COUNT(*) FROM members").fetchone()[0]
     has_admin_invite = con.execute(
         "SELECT code FROM invites WHERE is_admin=1 AND used_by IS NULL").fetchone()
@@ -255,6 +335,7 @@ def housekeeping():
                 except OSError:
                     pass
                 con.execute("UPDATE scores SET log_file=NULL WHERE id=?", (r["id"],))
+            check_weekly(con)
             con.commit()
             # nightly database backup, keep the last 7
             stamp = time.strftime("%Y-%m-%d")
@@ -497,6 +578,7 @@ class Handler(BaseHTTPRequestHandler):
             if not b.get("quiet") and (tag or kind in ("drive", "jump")):
                 con.execute("INSERT INTO posts(member_id,car_id,kind,score_id,text,created) VALUES(?,?,?,?,?,?)",
                             (car["member_id"], car["id"], "score", cur.lastrowid, tag, when))
+            check_medals(con, car["member_id"], quiet=bool(b.get("quiet")))
             con.commit()
             return self.send_json({"ok": True, "id": cur.lastrowid, "personal_best": pb})
 
@@ -514,7 +596,19 @@ class Handler(BaseHTTPRequestHandler):
                                    "is_admin": bool(me["is_admin"]), "founder_no": me["founder_no"],
                                    "cars": cars, "kinds": KINDS, "synced": synced if since else [],
                                    "bio": me.get("bio") or "", "home": me.get("home") or "",
-                                   "unread": unread_count(con, me["id"])})
+                                   "unread": unread_count(con, me["id"]),
+                                   "new_medals": rows(con.execute(
+                                       "SELECT medal_id, detail, earned FROM medals WHERE member_id=? AND earned>=? ORDER BY earned",
+                                       (me["id"], since))) if since else []})
+
+        if p == "/medals" and method == "GET":
+            mid = int(q.get("member") or me["id"])
+            have = rows(con.execute("SELECT medal_id, detail, earned, period FROM medals WHERE member_id=? ORDER BY earned DESC", (mid,)))
+            owners = {r["medal_id"]: r["n"] for r in con.execute("SELECT medal_id, COUNT(DISTINCT member_id) n FROM medals GROUP BY medal_id")}
+            drivers = con.execute("SELECT COUNT(*) FROM members").fetchone()[0]
+            return self.send_json({"have": have, "owners": owners, "drivers": drivers,
+                                   "progress": member_progress(con, mid) if mid == me["id"] else None,
+                                   "is_me": mid == me["id"]})
 
         if p == "/unread":
             return self.send_json({"unread": unread_count(con, me["id"])})
@@ -563,6 +657,7 @@ class Handler(BaseHTTPRequestHandler):
             out = dict(mem)
             out["online"] = bool(mem["last_seen"] and mem["last_seen"] > now() - 600)
             out.pop("last_seen")
+            out["medals"] = rows(con.execute("SELECT medal_id, detail, earned FROM medals WHERE member_id=? ORDER BY earned DESC", (mid,)))
             return self.send_json({"member": out, "cars": cars, "totals": dict(tot, firsts=firsts),
                                    "posts": feed_rows(con, me["id"], "WHERE p.member_id=?", [mid], 15),
                                    "is_me": mid == me["id"]})
@@ -815,7 +910,7 @@ class Handler(BaseHTTPRequestHandler):
             if flt in KINDS:
                 where, args = "WHERE s.kind=?", [flt]
             elif flt == "scores":
-                where = "WHERE p.kind='score'"
+                where = "WHERE p.kind IN ('score','medal')"
             elif flt == "builds":
                 where = "WHERE p.kind='build'"
             before = int(q.get("before") or 0)
@@ -928,12 +1023,29 @@ class Handler(BaseHTTPRequestHandler):
                 con.execute("DELETE FROM invites WHERE code=? AND used_by IS NULL", (m.group(1),))
                 con.commit()
                 return self.send_json({"ok": True})
+            if p == "/admin/medals" and method == "POST":
+                b = self.json_body()
+                mid, medal = int(b.get("member_id") or 0), b.get("medal_id")
+                if medal not in GIVEN_MEDALS or not con.execute("SELECT 1 FROM members WHERE id=?", (mid,)).fetchone():
+                    raise ApiError(400, "Pick a driver and an award.")
+                period = str(now()) if medal in REPEATABLE else ""
+                if not give_medal(con, mid, medal, clean(b.get("detail"), 120), period=period, given_by=me["id"]):
+                    raise ApiError(400, "They already have that one.")
+                con.commit()
+                return self.send_json({"ok": True})
+            if p == "/admin/medals" and method == "DELETE":
+                b = self.json_body()
+                con.execute("DELETE FROM medals WHERE member_id=? AND medal_id=?", (int(b.get("member_id") or 0), b.get("medal_id")))
+                con.execute("DELETE FROM posts WHERE member_id=? AND kind='medal' AND text=?", (int(b.get("member_id") or 0), b.get("medal_id")))
+                con.commit()
+                return self.send_json({"ok": True})
             m = re.fullmatch(r"/admin/members/(\d+)", p)
             if m and method == "POST":
                 b = self.json_body()
                 fn = b.get("founder_no")
                 con.execute("UPDATE members SET founder_no=? WHERE id=?",
                             (int(fn) if fn not in (None, "") else None, int(m.group(1))))
+                check_medals(con, int(m.group(1)))
                 con.commit()
                 return self.send_json({"ok": True})
             m = re.fullmatch(r"/admin/help/(\d+)(/log|/done)", p)

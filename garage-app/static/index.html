@@ -178,11 +178,32 @@ nav.tabs .pill{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;hei
 .chatbar textarea{flex:1;min-width:0;min-height:44px;max-height:140px;border-radius:22px;border:1px solid var(--line);background:#0a0e0c;padding:11px 16px;font-size:16px;resize:none;line-height:1.3}
 .sendbtn{width:44px;height:44px;border-radius:50%;border:0;background:var(--accent);color:#1a0f08;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
 .sendbtn:disabled{opacity:.4}
+/* medals */
+.medalgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}
+.medal{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px 4px 12px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--text);text-align:center;min-width:0}
+.medal svg{width:100%;height:auto;max-width:120px}
+.medal b{font-size:12.5px;font-weight:600;line-height:1.25}
+.medal .x{font-size:11px;color:var(--gold);font-weight:700}
+.medal.locked b{color:var(--muted)}
+.bar{width:80%;height:5px;border-radius:3px;background:var(--card3);overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:3px}
+.progress-hero{flex-direction:row!important;align-items:center;gap:14px}
+.ring{width:64px;height:64px;flex:0 0 auto}
+.shelf{display:grid;grid-auto-flow:column;grid-auto-columns:86px;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}
+.shelf::-webkit-scrollbar{display:none}
+.shelf button{background:none;border:0;padding:0;display:flex;flex-direction:column;align-items:center;color:var(--soft);font-size:11px;gap:0}
+.shelf svg{width:86px;height:auto}
+.rar{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:6px}
+.rar.Common{background:#2a2016;color:#e0a77a}.rar.Rare{background:#122436;color:#7fc4ff}.rar.Epic{background:#2c2410;color:#ffcc66}.rar.Legendary{background:#241338;color:#c9a2ff}
+.celebrate{position:fixed;inset:0;z-index:50;background:radial-gradient(circle at 50% 40%,rgba(255,204,102,.28),rgba(5,7,6,.97) 62%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;animation:fade .25s}
+.celebrate svg{width:220px;height:auto;animation:pop .6s cubic-bezier(.2,1.4,.4,1)}
+@keyframes pop{from{transform:scale(.4) rotate(-12deg);opacity:0}}
 .pick{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line);background:none;border-left:0;border-right:0;border-top:0;width:100%;text-align:left}
 </style>
 </head>
 <body>
 <div id="app"></div>
+<script src="/medals.js"></script>
 <script>
 "use strict";
 const $app = document.getElementById("app");
@@ -333,7 +354,7 @@ const readText = (file) => new Promise((res, rej) => { const r = new FileReader(
 // ---------- layout ----------
 function navBar(active) {
   return h("nav", { class: "tabs" }, h("div", { class: "in" },
-    ...[["feed", "Home", ICON.feed], ["car", "My cars", ICON.car], ["ranks", "Ranks", ICON.ranks], ["inbox", "Messages", ICON.inbox], ["me", "Me", ICON.me]]
+    ...[["feed", "Home", ICON.feed], ["car", "My cars", ICON.car], ["ranks", "Trophies", ICON.ranks], ["inbox", "Messages", ICON.inbox], ["me", "Me", ICON.me]]
       .map(([k, l, ic]) => h("a", { href: "#" + k, class: active === k ? "on" : "", "aria-current": active === k ? "page" : null },
         svg(ic), l, k === "inbox" ? h("span", { class: "pill" + (UNREAD ? "" : " hide"), id: "unreadPill" }, String(UNREAD)) : null))));
 }
@@ -418,6 +439,7 @@ function scoreLabel(p) {
   return drive ? "Drive session" : (KINDS[p.score_kind]?.label || p.score_kind);
 }
 function postCard(p) {
+  if (p.kind === "medal") return medalPost(p);
   const verb = p.kind === "score" ? (p.score_kind === "drive" ? "went for a drive" : p.text === "TOP" ? "took 1st place" : p.text === "PB" ? "set a personal best" : "landed a " + (p.score_kind || "run")) : (p.photo_id ? "shared a photo" : "posted");
   const head = h("div", { class: "row" }, userLink(p.member_id, avatar(p.driver, p.member_id)),
     h("div", { class: "grow" },
@@ -455,6 +477,30 @@ function postCard(p) {
       try { await api(p.kind === "score" ? "/scores/" + p.score_id : "/posts/" + p.id, { method: "DELETE" }); card.remove(); toast("Deleted"); } catch (e) { toast(e.message); }
     } }, svg(ICON.more)) : null);
   const card = h("article", { class: "card" }, head, ...body, actions, cbox);
+  return card;
+}
+function medalPost(p) {
+  const m = MEDAL[p.text];
+  if (!m) return h("span");
+  const card = h("article", { class: "card" },
+    h("div", { class: "row" }, userLink(p.member_id, avatar(p.driver, p.member_id)),
+      h("div", { class: "grow" }, h("div", { style: "font-size:15px" }, userLink(p.member_id, p.driver), h("span", { style: "color:var(--soft)" }, " earned a medal")), h("div", { class: "sub" }, ago(p.created)))),
+    h("button", { class: "stat gold", style: "flex-direction:row;align-items:center;gap:14px;border:1px solid var(--gold-line);text-align:left", onclick: () => medalSheet(m, [{ detail: p.link, earned: p.created }]) },
+      medalNode(m, 92), h("div", { class: "grow" }, h("span", { class: "rar " + m.rarity }, m.rarity),
+        h("div", { class: "mid", style: "color:var(--gold);margin-top:6px" }, m.name), h("div", { class: "sub" }, p.link || m.how))));
+  const cbox = h("div", { class: "comments hide" });
+  const like = h("button", { class: p.liked ? "on" : "", onclick: async () => {
+    p.liked = !p.liked; p.likes += p.liked ? 1 : -1; dl();
+    try { await api("/posts/" + p.id + "/like", { method: "POST" }); } catch (e) { toast(e.message); }
+  } });
+  const dl = () => { like.className = p.liked ? "on" : ""; like.replaceChildren(svg(p.liked ? ICON.heartOn : ICON.heart), p.likes ? String(p.likes) : "Congrats"); };
+  dl();
+  const cbtn = h("button", { onclick: () => toggleComments(p, cbox, cbtn) }, svg(ICON.chat), p.n_comments ? String(p.n_comments) : "Comment");
+  card.append(h("div", { class: "actions" }, like, cbtn,
+    (p.mine || ME.is_admin) ? h("button", { class: "right", "aria-label": "More", onclick: async () => {
+      if (!(await ask("Hide this from the feed?", "Hide", "The medal stays in the medal case."))) return;
+      try { await api("/posts/" + p.id, { method: "DELETE" }); card.remove(); } catch (e) { toast(e.message); }
+    } }, svg(ICON.more)) : null), cbox);
   return card;
 }
 async function toggleComments(p, box, btn) {
@@ -631,7 +677,7 @@ async function viewUser(id) {
         h("div", { class: "sub ellipsis" }, c.model || "RC car"),
         h("div", { class: "small" }, (c.best_wheelie != null ? "Best wheelie " + (+c.best_wheelie).toFixed(1) + " s · " : "") + c.runs + (c.runs === 1 ? " run" : " runs"))))))
     : h("div", { class: "card small" }, d.is_me ? "You haven't added a car yet." : m.name + " hasn't added a car yet.");
-  box.replaceChildren(hero, stats,
+  box.replaceChildren(hero, stats, ...medalCase(m.medals || [], d.is_me, m.name),
     h("div", { class: "section-title" }, h("h3", {}, d.is_me ? "My garage" : m.name + "'s garage"), d.is_me ? h("a", { href: "#car" }, "Manage") : null), garage,
     h("div", { class: "section-title" }, h("h3", {}, "Activity")),
     ...(d.posts.length ? d.posts.map(postCard) : [h("div", { class: "card small" }, "No posts yet.")]));
@@ -731,15 +777,97 @@ async function viewChat(id) {
   }, 8000);
 }
 
+// ---------- medals ----------
+const MEDAL = Object.fromEntries(MEDALS.map(m => [m.id, m]));
+const medalNode = (m, size, locked) => h("span", { html: medalSvg(m, size, locked), style: "display:block;line-height:0" });
+const GROUPS = [["drive", "Driving medals", "Your car sends the proof, so nobody types anything."],
+  ["crew", "Pit Crew medals", "For Pit Crew members (free for everyone while we test)."],
+  ["award", "Awards", "Given by Pit Brain. Can't be bought."]];
+function medalProgress(m, pr) {
+  if (!pr) return null;
+  const t = { first_lift: [pr.wheelies, 1, "wheelie"], five_sec: [pr.best_wheelie || 0, 5, "s best"], ten_sec: [pr.best_wheelie || 0, 10, "s best"],
+    century: [pr.wheelies, 100, "wheelies"], road_warrior: [(pr.drive_min || 0) / 60, 10, "h driven"], big_air: [pr.best_jump || 0, 1, "s air"] }[m.id];
+  if (!t) return null;
+  const [v, goal, unit] = t;
+  return { pct: Math.min(100, v / goal * 100), text: (Number.isInteger(goal) && goal > 5 && unit !== "h driven" ? Math.floor(v) : (+v).toFixed(1)) + " / " + goal + " " + unit };
+}
+function medalSheet(m, earned, owners, drivers, pr) {
+  sheet("", (box, close) => {
+    const list = earned || [];
+    box.append(h("div", { class: "center", style: "display:flex;flex-direction:column;align-items:center;gap:8px" },
+      h("span", { html: medalSvg(m, 190, !list.length), style: "display:block;line-height:0" }),
+      h("h2", {}, m.name), h("span", { class: "rar " + m.rarity }, m.rarity),
+      h("div", { class: "sub", style: "font-size:14px;max-width:320px" }, m.how),
+      list.length ? h("div", { class: "card", style: "width:100%;margin:8px 0 0;gap:6px;text-align:left" },
+        ...list.slice(0, 5).map(e => h("div", { class: "row" }, h("span", { style: "color:var(--gold)" }, svg(ICON.trophy)),
+          h("div", { class: "grow" }, h("div", { style: "font-size:14px;font-weight:600" }, e.detail || "Earned"), h("div", { class: "small" }, new Date(e.earned * 1000).toLocaleDateString(undefined, { month: "long", day: "numeric", year: "numeric" }))))),
+        list.length > 5 ? h("div", { class: "small" }, "+ " + (list.length - 5) + " more") : null)
+        : h("div", { style: "width:100%;display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:6px" }, h("div", { class: "small" }, pr ? "Your progress: " + pr.text : "Not earned yet."),
+          pr ? h("div", { class: "bar", style: "height:8px;width:70%" }, h("i", { style: "width:" + pr.pct.toFixed(0) + "%" })) : null),
+      owners != null ? h("div", { class: "small", style: "margin-top:4px" }, owners ? owners + " of " + drivers + " drivers have this" : "Nobody has this one yet. Be the first.") : null,
+      h("button", { class: "btn wide ghost mt", onclick: close }, "Close")));
+  });
+}
+function celebrate(list) {
+  if (!list.length) return;
+  const e = list[0], m = MEDAL[e.medal_id];
+  if (!m) return celebrate(list.slice(1));
+  const next = () => { el.remove(); celebrate(list.slice(1)); };
+  const el = h("div", { class: "celebrate", role: "dialog", "aria-label": "New medal", onclick: next },
+    h("div", { class: "label", style: "color:var(--gold);font-size:13px" }, "New medal!"),
+    medalNode(m, 220), h("h2", { style: "font-size:30px" }, m.name),
+    h("div", { class: "sub", style: "font-size:15px;color:var(--soft)" }, e.detail || m.how),
+    h("button", { class: "btn mt", style: "min-width:180px" }, list.length > 1 ? "Next" : "Awesome"));
+  document.body.append(el);
+}
+async function viewMedals() {
+  const box = h("div", {}, skel(1, 100), skel(2, 200));
+  shell("ranks", h("h2", { style: "margin:2px 0 14px" }, "Trophies"), trophySeg("medals"), box);
+  let d;
+  try { d = await api("/medals"); } catch (e) { box.replaceChildren(empty(ICON.ranks, e.message)); return; }
+  const by = {};
+  for (const e of d.have) (by[e.medal_id] = by[e.medal_id] || []).push(e);
+  const got = MEDALS.filter(m => by[m.id]).length, pct = got / MEDALS.length;
+  const ring = h("span", { class: "ring", html: `<svg viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="27" fill="none" stroke="#28312c" stroke-width="7"/><circle cx="32" cy="32" r="27" fill="none" stroke="#ffcc66" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(pct * 169.6).toFixed(1)} 170" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle" font-family="Chakra Petch,sans-serif" font-weight="700" font-size="15" fill="#eef2ee">${got}/${MEDALS.length}</text></svg>` });
+  const nextUp = MEDALS.map(m => [m, medalProgress(m, d.progress)]).filter(([m, p]) => p && !by[m.id]).sort((a, b) => b[1].pct - a[1].pct)[0];
+  const parts = [h("section", { class: "card progress-hero" }, ring, h("div", { class: "grow" },
+    h("div", { class: "name" }, got ? "Your medal case" : "Start your medal case"),
+    h("div", { class: "sub" }, nextUp ? "Closest: " + nextUp[0].name + " · " + nextUp[1].text : "Drive and the medals come to you.")))];
+  for (const [g, title, note] of GROUPS) {
+    parts.push(h("div", { class: "section-title" }, h("h3", {}, title)), h("div", { class: "small", style: "margin:-6px 2px 10px" }, note));
+    parts.push(h("div", { class: "medalgrid" }, ...MEDALS.filter(m => m.group === g).map(m => {
+      const list = by[m.id], pr = !list && medalProgress(m, d.progress);
+      return h("button", { class: "medal" + (list ? "" : " locked"), onclick: () => medalSheet(m, list, d.owners[m.id] || 0, d.drivers, pr) },
+        medalNode(m, 110, !list), h("b", {}, m.name),
+        list && list.length > 1 ? h("span", { class: "x" }, "×" + list.length) : null,
+        pr ? h("div", { class: "bar", title: pr.text }, h("i", { style: "width:" + pr.pct.toFixed(0) + "%" })) : null);
+    })));
+  }
+  box.replaceChildren(...parts);
+}
+function trophySeg(on) {
+  return h("div", { class: "seg" }, h("button", { class: on === "boards" ? "on" : "", onclick: () => { location.hash = "#ranks"; } }, "Leaderboards"),
+    h("button", { class: on === "medals" ? "on" : "", onclick: () => { location.hash = "#ranks/medals"; } }, "Medals"));
+}
+function medalCase(medals, isMe, name) {
+  const by = {};
+  for (const e of medals) (by[e.medal_id] = by[e.medal_id] || []).push(e);
+  const ids = MEDALS.filter(m => by[m.id]);
+  return [h("div", { class: "section-title" }, h("h3", {}, "Medals", h("span", { class: "small", style: "font-family:Inter;font-weight:500" }, " " + ids.length + " of " + MEDALS.length)),
+      isMe ? h("a", { href: "#ranks/medals" }, "See all") : null),
+    ids.length ? h("div", { class: "card", style: "padding:10px 8px" }, h("div", { class: "shelf" }, ...ids.map(m => h("button", { onclick: () => medalSheet(m, by[m.id]) }, medalNode(m, 86), m.name + (by[m.id].length > 1 ? " ×" + by[m.id].length : "")))))
+      : h("div", { class: "card small" }, isMe ? "No medals yet. Your first wheelie earns First Lift." : name + " hasn't earned a medal yet.")];
+}
+
 // ---------- ranks ----------
 let rankKind = "wheelie", rankRange = "week";
 async function viewRanks() {
-  const seg = h("div", { class: "seg" }, ...Object.entries(KINDS).map(([k, v]) =>
-    h("button", { class: k === rankKind ? "on" : "", onclick: () => { rankKind = k; viewRanks(); } }, v.label.replace("Longest ", "").replace("Biggest ", "").replace(/^./, s => s.toUpperCase()))));
-  const chips = h("div", { class: "chips" }, ...[["week", "This week"], ["all", "All time"]].map(([k, l]) =>
-    h("button", { class: "chip" + (rankRange === k ? " on" : ""), onclick: () => { rankRange = k; viewRanks(); } }, l)));
+  const seg = h("div", { class: "chips" }, ...Object.entries(KINDS).map(([k, v]) =>
+    h("button", { class: "chip" + (k === rankKind ? " on" : ""), onclick: () => { rankKind = k; viewRanks(); } }, v.label.replace("Longest ", "").replace("Biggest ", "").replace(/^./, s => s.toUpperCase()))));
+  const chips = h("div", { class: "row", style: "justify-content:flex-end;margin:-6px 0 12px;gap:4px" }, ...[["week", "This week"], ["all", "All time"]].map(([k, l]) =>
+    h("button", { class: "btn sm " + (rankRange === k ? "" : "ghost"), style: "height:30px;font-size:12px", onclick: () => { rankRange = k; viewRanks(); } }, l)));
   const box = h("div", {}, skel(1, 170), skel(3, 54));
-  shell("ranks", h("h2", { style: "margin:2px 0 14px" }, "Leaderboards"), seg, chips, box);
+  shell("ranks", h("h2", { style: "margin:2px 0 14px" }, "Trophies"), trophySeg("boards"), seg, chips, box);
   try {
     const d = await api("/ranks?kind=" + rankKind + "&range=" + rankRange);
     const r = d.rows;
@@ -807,6 +935,18 @@ function helpCard() {
     h("div", { class: "sub", style: "color:#d8c2b4" }, "Tell us what's wrong and attach your car's log if you have one. We look at it and send a fix back. Once a month."),
     car && ME.cars.length > 1 ? field("Car", car) : null, field("What's wrong", note), field("Log file (optional)", file), go);
 }
+function giveAwardCard(members) {
+  const who = h("select", {}, ...members.map(m => h("option", { value: m.id }, m.name)));
+  const what = h("select", {}, ...["champion", "challenge", "pit_crew", "founder", "weekly_champ"].map(id => h("option", { value: id }, MEDAL[id].name)));
+  const detail = h("input", { placeholder: "e.g. Winter Oval Race 2026", maxlength: 120 });
+  const go = h("button", { class: "btn wide", onclick: async () => {
+    try { await api("/admin/medals", { method: "POST", json: { member_id: +who.value, medal_id: what.value, detail: detail.value } }); toast("Medal given"); detail.value = ""; }
+    catch (e) { toast(e.message); }
+  } }, "Give medal");
+  return h("section", { class: "card" }, h("div", { class: "name" }, "Give a medal"),
+    h("div", { class: "small" }, "Founder is given automatically when you set a founder number."),
+    field("Driver", who), field("Medal", what), field("What for (shows on the medal)", detail), go);
+}
 async function loadAdmin(box) {
   let d;
   try { d = await api("/admin"); } catch (e) { box.replaceChildren(h("div", { class: "small" }, e.message)); return; }
@@ -831,6 +971,7 @@ async function loadAdmin(box) {
     h("div", { class: "section-title" }, h("h3", {}, "Matt's controls")),
     h("section", { class: "card" }, h("div", { class: "name" }, "Invite a driver"), field("Name", nameIn), make, made,
       d.invites.length ? h("div", { class: "small mt" }, "Unused codes: ", ...d.invites.map(i => h("span", { class: "tag", style: "display:inline-block;margin:4px 4px 0 0" }, i.code + (i.name ? " (" + i.name + ")" : "")))) : null),
+    giveAwardCard(d.members),
     h("section", { class: "card" }, h("div", { class: "name" }, "Help requests"),
       d.help.length ? h("ul", { class: "list", style: "margin:0" }, ...d.help.map(x => h("li", { style: "background:var(--card2);flex-direction:column;align-items:stretch;gap:6px" },
         h("div", { class: "row" }, h("b", { class: "grow" }, x.driver + (x.car ? " · " + x.car : "")), h("span", { class: "badge " + (x.status === "open" ? "hot" : "plain") }, x.status)),
@@ -864,7 +1005,7 @@ function route() {
   document.querySelectorAll(".sheet-bg").forEach(s => s.remove());
   const [k, id] = location.hash.replace(/^#/, "").split("/");
   if (k === "car") return viewCar(id);
-  if (k === "ranks") return viewRanks();
+  if (k === "ranks") return id === "medals" ? viewMedals() : viewRanks();
   if (k === "me") return viewMe();
   if (k === "user") return viewUser(id);
   if (k === "inbox") return viewInbox();
@@ -879,6 +1020,7 @@ async function boot() {
   }
   if (ME && !location.hash) location.hash = ME.cars.length ? "#feed" : "#car";
   route();
+  if (ME && ME.new_medals && ME.new_medals.length) setTimeout(() => celebrate(ME.new_medals), 600);
   if (ME && ME.synced && ME.synced.length) {
     const msg = ME.synced.map(x => x.n + (x.n === 1 ? " new run" : " new runs") + " from " + x.car).join(" · ");
     const bar = h("div", { class: "syncbar", role: "status" }, "✓ Synced " + msg);

@@ -570,7 +570,8 @@ async function viewCar(id) {
   try { d = await api("/cars/" + id); } catch (e) { box.replaceChildren(empty(ICON.car, e.message)); return; }
   if (d.mine) currentCar = d.car.id;
   const c = d.car;
-  const details = [c.model, c.board && ("Board " + c.board), c.firmware && ("firmware " + c.firmware), c.battery].filter(Boolean);
+  const details = [c.model].filter(Boolean);
+  const synced = c.info_synced ? [c.board, c.firmware && ("Firmware " + c.firmware), c.battery].filter(Boolean) : [];
   const top = h("section", { class: "card", style: "padding:0;overflow:hidden;gap:0" },
     c.photo_id ? h("img", { class: "photo", style: "border-radius:0;max-height:280px", src: "/photos/" + c.photo_id + ".jpg", alt: c.name })
       : h("button", { style: "height:150px;width:100%;border:0;background:#18241d;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;color:#7fa58c;font-size:13px", onclick: () => d.mine && addPic.click() },
@@ -581,14 +582,17 @@ async function viewCar(id) {
       h("div", { class: "row", style: "gap:8px" }, userLink(c.member_id, avatar(c.owner, c.member_id, "sm")),
         h("div", { class: "sub" }, "Driven by ", userLink(c.member_id, c.owner))),
       details.length ? h("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, ...details.map(x => h("span", { class: "tag" }, x))) : null,
+      synced.length ? h("div", { style: "display:flex;flex-wrap:wrap;gap:6px;align-items:center" },
+        ...synced.map(x => h("span", { class: "tag", style: "background:var(--good-dk);color:#bfeed2" }, x)),
+        h("span", { class: "small", title: "Read from the car " + ago(c.info_synced) + " ago" }, "from the car · " + ago(c.info_synced))) : null,
       c.auto_sync ? h("div", {}, h("span", { class: "badge good" }, svg(ICON.sync), "Auto-sync on")) : null));
   const b = d.best;
   const tiles = [];
-  if (b.wheelie.count || !b.drive.count) tiles.push(statBox("Best wheelie", fmt("wheelie", b.wheelie.best), true), statBox("Wheelies", b.wheelie.count));
+  if (b.wheelie.count || (!b.drive.count && !(d.track || []).length)) tiles.push(statBox("Best wheelie", fmt("wheelie", b.wheelie.best), true), statBox("Wheelies", b.wheelie.count));
   if (b.drive.count) tiles.push(statBox("Drive time", fmt("drive", b.drive.total), !tiles.length), statBox("Drive sessions", b.drive.count));
   if (b.jump.count) tiles.push(statBox("Biggest jump", fmt("jump", b.jump.best)), statBox("Jumps", b.jump.count));
-  const stats = h("section", { class: "grid2", style: "margin-bottom:14px" }, ...tiles);
-  const parts = [top, stats];
+  const stats = tiles.length ? h("section", { class: "grid2", style: "margin-bottom:14px" }, ...tiles) : null;
+  const parts = [top, stats].filter(Boolean);
   if (c.upgrades) parts.push(h("section", { class: "card" }, h("div", { class: "label" }, "Upgrades"),
     h("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, ...c.upgrades.split(",").map(s => s.trim()).filter(Boolean).map(s => h("span", { class: "tag" }, s)))));
   if (d.mine && !c.auto_sync) parts.push(h("div", { class: "note" }, svg(ICON.sync), h("div", {}, "Runs from this car show up here by themselves once its board can send them. Nothing to type in.")));
@@ -605,14 +609,55 @@ async function viewCar(id) {
   parts.push(h("div", { class: "section-title" }, h("h3", {}, "Photos"), d.mine && d.photos.length < 20 ? h("button", { onclick: () => addPic.click() }, "+ Add photo") : h("span", { class: "small" }, d.photos.length + " of 20"), addPic));
   parts.push(d.photos.length ? h("div", { style: "margin-bottom:14px" }, thumbs) : h("div", { class: "card small" }, d.mine ? "No photos yet. The newest one you add becomes the cover." : "No photos yet."));
   if (d.mine) parts.push(h("button", { class: "btn wide ghost", style: "margin-bottom:14px", onclick: () => openPost(c.id) }, svg(ICON.pen), "Post about this car"));
+  const runsBox = h("div", {});
+  let segB0 = () => null;
+  const trackBox = d.track && d.track.length ? trackView(d.track) : null;
+  if (trackBox) {
+    trackBox.classList.add("hide");
+    const segB = h("div", { class: "seg", style: "margin-top:6px" },
+      h("button", { class: "on", onclick: (e) => { runsBox.classList.remove("hide"); trackBox.classList.add("hide"); segB.children[0].className = "on"; segB.children[1].className = ""; } }, "Runs"),
+      h("button", { onclick: (e) => { trackBox.classList.remove("hide"); runsBox.classList.add("hide"); segB.children[1].className = "on"; segB.children[0].className = ""; } }, "Track · " + d.track.length));
+    parts.push(segB);
+    segB0 = () => segB;
+  }
+  parts.push(runsBox);
+  if (trackBox) parts.push(trackBox);
+  const runParts = [];
   if (d.recent.length) {
-    parts.push(h("div", { class: "section-title" }, h("h3", {}, "Recent runs")));
-    parts.push(h("ul", { class: "list" }, ...d.recent.map(r => h("li", {},
+    runParts.push(h("div", { class: "section-title" }, h("h3", {}, "Recent runs")));
+    runParts.push(h("ul", { class: "list" }, ...d.recent.map(r => h("li", {},
       h("span", { class: "grow" }, h("div", { style: "font-size:14px;font-weight:600" }, (KINDS[r.kind]?.label || r.kind).replace("Longest ", "").replace(/^./, s => s.toUpperCase())),
         h("div", { class: "small ellipsis" }, ago(r.created) + (r.note ? " · " + r.note : ""))),
       h("span", { class: "v" }, fmt(r.kind, r.value))))));
-  }
+  } else runParts.push(h("div", { class: "card small" }, "No runs yet. They show up here by themselves after the car drives."));
+  runsBox.append(...runParts);
+  if (trackBox && !d.recent.length) segB0()?.children[1].click();
   box.replaceChildren(...parts);
+}
+function trackView(track) {
+  const ses = track.map(t => {
+    const n = t.note || "";
+    return { min: t.value, at: t.created, laps: +((n.match(/(\d+) laps?/) || [])[1] || 0),
+      best: parseFloat((n.match(/best lap ([\d.]+)/) || [])[1]) || null, track: ((n.match(/ on ([^·]+)/) || [])[1] || "").trim() || "Track" };
+  });
+  const laps = ses.reduce((a, x) => a + x.laps, 0), mins = ses.reduce((a, x) => a + x.min, 0);
+  const per = {};
+  for (const x of ses) if (x.best) for (const name of x.track.split(", ")) if (!per[name] || x.best < per[name]) per[name] = x.best;
+  const best = Math.min(...Object.values(per));
+  return h("div", {},
+    h("div", { class: "note", style: "margin-top:4px" }, svg(I('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>', 20)),
+      h("div", {}, "Laps timed by the camera at Matt's home track. Shown here for anyone curious, but not ranked, since other drivers don't have the camera.")),
+    h("section", { class: "grid4", style: "margin-bottom:6px" },
+      h("div", { class: "mini" }, h("b", {}, String(laps)), h("span", {}, "Laps")),
+      h("div", { class: "mini" }, h("b", {}, isFinite(best) ? best.toFixed(1) + "s" : "–"), h("span", {}, "Fastest lap")),
+      h("div", { class: "mini" }, h("b", {}, fmt("drive", mins)), h("span", {}, "On track")),
+      h("div", { class: "mini" }, h("b", {}, String(ses.length)), h("span", {}, "Sessions"))),
+    Object.keys(per).length ? [h("div", { class: "section-title" }, h("h3", {}, "Fastest lap by track")),
+      h("ul", { class: "list" }, ...Object.entries(per).sort((a, b) => a[1] - b[1]).map(([name, v]) => h("li", {}, h("span", { class: "grow", style: "font-size:14px;font-weight:600" }, name), h("span", { class: "v" }, v.toFixed(1) + " s"))))] : null,
+    h("div", { class: "section-title" }, h("h3", {}, "Track sessions")),
+    h("ul", { class: "list" }, ...ses.slice(0, 30).map(x => h("li", {},
+      h("span", { class: "grow" }, h("div", { style: "font-size:14px;font-weight:600" }, x.track), h("div", { class: "small" }, ago(x.at) + " · " + x.laps + " laps" + (x.best ? " · best " + x.best.toFixed(1) + " s" : ""))),
+      h("span", { class: "v" }, fmt("drive", x.min))))));
 }
 function statBox(label, v, hl) {
   return h("div", { class: "card", style: "margin:0;gap:6px" + (hl ? ";border-color:var(--accent-line)" : "") }, h("div", { class: "label" }, label), h("div", { class: "mid", style: hl ? "color:var(--accent2)" : "" }, String(v)));
@@ -632,13 +677,11 @@ function viewCarForm(car) {
   } }, car ? "Save changes" : "Add car");
   shell("car", ME.cars.length ? { back: "#car", title: car ? c.name : "My cars" } : {},
     h("h2", { style: "margin:4px 0 6px" }, car ? "Edit car" : "Add your car"),
-    h("div", { class: "sub", style: "margin-bottom:18px" }, "Only the name is needed. The rest helps other drivers see your setup."),
+    h("div", { class: "sub", style: "margin-bottom:18px" }, "Just give it a name. Everything else comes from the car."),
     field("Car name", inp("name", "e.g. Old Green, Big Orange")),
-    field("Model", inp("model", "e.g. Traxxas Slash 2WD")),
-    field("Board", inp("board", "e.g. Pit Brain Pro Stock #002")),
-    field("Firmware", inp("firmware", "e.g. rmt-76")),
-    field("Battery", inp("battery", "e.g. 2S LiPo")),
-    field("Upgrades", inp("upgrades", "Gyro, LED lights, wheelie mode", 200), "Separate with commas."),
+    field("Model (optional)", inp("model", "e.g. Traxxas Slash 2WD")),
+    field("Upgrades (optional)", inp("upgrades", "e.g. new tires, metal gears", 200), "Separate with commas."),
+    h("div", { class: "note" }, svg(ICON.sync), h("div", {}, "The board, firmware and battery fill in by themselves from the car once it syncs. Nothing to look up.")),
     go,
     car ? h("button", { class: "btn wide danger mt", onclick: async () => {
       if (!(await ask("Delete " + c.name + "?", "Delete car", "All its runs, photos and posts are removed too. This can't be undone."))) return;

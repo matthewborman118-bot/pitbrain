@@ -1,4 +1,6 @@
-"""Send saved wheelies (ECX) and race-laptop drive time (any car, e.g. WL989) to the Pit Brain Garage (2026-11-29).
+"""Send saved wheelies (ECX), race-laptop lap sessions (any car, e.g. WL989) and each car's board, firmware and
+battery (read from the car itself, 2026-11-30) to the Pit Brain Garage (2026-11-29). The Garage keeps lap
+sessions on the car's Track tab only (camera laps are not ranked against other drivers).
 
 No buttons: wheelie_pull.py already copies every saved wheelie from the car to
 ~/smart-ecx/wheelie_logs/<date>/car<N>-<wheelie>.csv when the car is home on Race.
@@ -96,6 +98,76 @@ def push_drive_sessions(url, keys, sent):
     return handled
 
 
+DASH = 'http://127.0.0.1:5000'  # the race dashboard, which already reaches each car on Race Wi-Fi
+INFO = os.path.join(HOME, 'garage_info.json')
+
+
+def board_for(fw):
+    """Which Pit Brain board a firmware runs on (until the firmware reports its own "board")."""
+    if fw.startswith('rmt'):
+        return 'Pit Brain v2'
+    if fw.startswith('car3'):
+        return 'Pit Brain Mini'
+    return ''
+
+
+def read_car(num):
+    """Board, firmware and battery read from the car itself through the dashboard (2026-11-30).
+    Returns None when the car isn't answering (off, away, or driving: the dashboard pauses car pages then)."""
+    def get(sub):
+        try:
+            with opener.open(f'{DASH}/car/{num}/{sub}', timeout=4) as r:
+                return json.loads(r.read())
+        except (OSError, ValueError):
+            return None
+    live = get('live')
+    if not isinstance(live, dict) or not live.get('fw'):
+        return None
+    fw = str(live['fw'])
+    lights = live.get('lights') if isinstance(live.get('lights'), dict) else {}
+    info = {'board': str(live.get('board') or board_for(fw)),
+            'firmware': fw + (f" · lights {lights['fw']}" if lights.get('fw') else ''), 'battery': ''}
+    if fw.startswith('rmt'):
+        setup = get('car')
+        if isinstance(setup, dict) and setup.get('bat_name'):
+            info['battery'] = str(setup['bat_name'])
+    return info
+
+
+def push_car_info(url, keys):
+    try:
+        known = json.load(open(INFO))
+    except (OSError, ValueError):
+        known = {}
+    try:  # only ask cars the dashboard already sees on Race Wi-Fi and that aren't driving
+        with opener.open(DASH + '/api/cars', timeout=4) as r:
+            cars = json.loads(r.read()).get('cars') or []
+        ready = {str(c['num']) for c in cars if c.get('online') and not c.get('driving')}
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    changed = False
+    for car, key in keys.items():
+        info = read_car(car) if car in ready else None
+        old = known.get(car) or {}
+        if not info or (info == old.get('info') and time.time() - old.get('at', 0) < 86400):
+            continue
+        req = urllib.request.Request(url + '/api/car-info', data=json.dumps(info).encode(),
+                                     headers={'Content-Type': 'application/json', 'X-Car-Key': key})
+        try:
+            with opener.open(req, timeout=15):
+                pass
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            print(f'car {car} info: not sent ({exc})', flush=True)
+            continue
+        known[car] = {'info': info, 'at': time.time()}
+        changed = True
+        print(f"car {car}: {info['board']} · {info['firmware']} · {info['battery'] or 'battery not reported'}", flush=True)
+    if changed:
+        with open(INFO + '.part', 'w') as f:
+            json.dump(known, f)
+        os.replace(INFO + '.part', INFO)
+
+
 def main():
     try:
         cfg = json.load(open(CONFIG))
@@ -144,6 +216,7 @@ def main():
         sent.add(name)  # too-small wheelies are marked done too, never sent
         done += 1
     done += push_drive_sessions(url, keys, sent)
+    push_car_info(url, keys)
     if done:
         with open(SENT + '.part', 'w') as f:
             json.dump(sorted(sent), f)

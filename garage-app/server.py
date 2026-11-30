@@ -46,6 +46,9 @@ KINDS = {
     "drive": {"label": "Drive time", "unit": "min", "max": 600},
 }
 
+# Camera-track laps from Matt's race laptop: shown on the car's public Track tab only. Never on the feed,
+# leaderboards, medals or challenges, since other drivers don't have the camera setup.
+TRACK = {"label": "Track time", "unit": "min", "max": 600}
 DB_PATH = os.path.join(DATA, "garage.db")
 PHOTO_DIR = os.path.join(DATA, "photos")
 LOG_DIR = os.path.join(DATA, "logs")
@@ -284,11 +287,18 @@ def setup():
     for table, col, typ in (("invites", "member_id", "INTEGER"), ("cars", "upload_key", "TEXT"),
                             ("scores", "ext_id", "TEXT"), ("scores", "synced", "INTEGER"),
                             ("members", "last_seen", "INTEGER"), ("members", "bio", "TEXT"),
-                            ("members", "home", "TEXT")):
+                            ("members", "home", "TEXT"), ("cars", "info_synced", "INTEGER")):
         cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
         if col not in cols:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS scores_ext ON scores(car_id, ext_id)")
+    old = [r[0] for r in con.execute("SELECT id FROM scores WHERE kind='drive' AND ext_id LIKE '%-drive-%'")]
+    if old:  # laptop lap sessions sent as "drive" before 11-30 -> "track"
+        marks = ",".join("?" * len(old))
+        con.execute(f"DELETE FROM likes WHERE post_id IN (SELECT id FROM posts WHERE score_id IN ({marks}))", old)
+        con.execute(f"DELETE FROM comments WHERE post_id IN (SELECT id FROM posts WHERE score_id IN ({marks}))", old)
+        con.execute(f"DELETE FROM posts WHERE score_id IN ({marks})", old)
+        con.execute(f"UPDATE scores SET kind='track' WHERE id IN ({marks})", old)
     for (mid,) in con.execute("SELECT id FROM members").fetchall():
         check_medals(con, mid, quiet=True)  # medals already earned before medals existed: no feed flood
     has_members = con.execute("SELECT COUNT(*) FROM members").fetchone()[0]
@@ -589,6 +599,20 @@ class Handler(BaseHTTPRequestHandler):
                 ck += "; Secure"
             return self.send_json({"ok": True}, 200, {"Set-Cookie": ck})
 
+        # --- board, firmware and battery, read from the car itself by the race laptop ---
+        if p == "/car-info" and method == "POST":
+            key = self.headers.get("X-Car-Key", "")
+            car = con.execute("SELECT * FROM cars WHERE upload_key=?", (key,)).fetchone() if len(key) >= 20 else None
+            if not car:
+                raise ApiError(403, "Unknown car key")
+            b = self.json_body()
+            vals = {k: clean(b.get(k), 60) for k in ("board", "firmware", "battery")}
+            con.execute("UPDATE cars SET board=COALESCE(NULLIF(?,''),board), firmware=COALESCE(NULLIF(?,''),firmware),"
+                        " battery=COALESCE(NULLIF(?,''),battery), info_synced=? WHERE id=?",
+                        (vals["board"], vals["firmware"], vals["battery"], now(), car["id"]))
+            con.commit()
+            return self.send_json({"ok": True})
+
         # --- runs sent automatically by a car / the race laptop (no phone needed) ---
         if p == "/car-upload" and method == "POST":
             key = self.headers.get("X-Car-Key", "")
@@ -598,18 +622,20 @@ class Handler(BaseHTTPRequestHandler):
             self.need_space()
             b = self.json_body()
             kind = b.get("kind")
-            if kind not in KINDS:
-                raise ApiError(400, "Unknown kind")
             ext = clean(b.get("run_id"), 60)
             if not ext:
                 raise ApiError(400, "run_id needed")
+            if kind == "drive" and "-drive-" in ext:
+                kind = "track"  # the race laptop's camera lap sessions
+            if kind not in KINDS and kind != "track":
+                raise ApiError(400, "Unknown kind")
             if con.execute("SELECT 1 FROM scores WHERE car_id=? AND ext_id=?", (car["id"], ext)).fetchone():
                 return self.send_json({"ok": True, "duplicate": True})
             try:
                 value = round(float(b.get("value")), 2)
             except (TypeError, ValueError):
                 raise ApiError(400, "Bad value")
-            if not (0 < value <= KINDS[kind]["max"]):
+            if not (0 < value <= (KINDS.get(kind) or TRACK)["max"]):
                 raise ApiError(400, "Value out of range")
             when = int(b.get("when") or now())
             when = min(max(when, now() - 400 * 86400), now())
@@ -626,6 +652,9 @@ class Handler(BaseHTTPRequestHandler):
             cur = con.execute("INSERT INTO scores(car_id,member_id,kind,value,note,graph,log_file,log_name,created,ext_id,synced) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                               (car["id"], car["member_id"], kind, value, clean(b.get("note"), 200),
                                json.dumps(graph) if graph else None, log_file, ext, when, ext, now()))
+            if kind == "track":  # public on the car's Track tab only: no highlights, feed, medals
+                con.commit()
+                return self.send_json({"ok": True, "id": cur.lastrowid})
             pb = prev is None or value > prev
             n = con.execute("SELECT COUNT(*) FROM scores WHERE car_id=? AND kind=?", (car["id"], kind)).fetchone()[0]
             # Highlight label: took 1st place > personal best > milestone (10th, 25th, 50th... run)
@@ -704,14 +733,14 @@ class Handler(BaseHTTPRequestHandler):
             cars = rows(con.execute(
                 """SELECT c.id, c.name, c.model, c.photo_id, c.upload_key IS NOT NULL AS auto_sync,
                           (SELECT MAX(value) FROM scores s WHERE s.car_id=c.id AND s.kind='wheelie') best_wheelie,
-                          (SELECT COUNT(*) FROM scores s WHERE s.car_id=c.id) runs
+                          (SELECT COUNT(*) FROM scores s WHERE s.car_id=c.id AND s.kind!='track') runs
                    FROM cars c WHERE c.member_id=? ORDER BY c.id""", (mid,)))
             tot = con.execute(
                 """SELECT COUNT(*) runs,
                           MAX(CASE WHEN kind='wheelie' THEN value END) best_wheelie,
                           SUM(CASE WHEN kind='wheelie' THEN 1 ELSE 0 END) wheelies,
                           COALESCE(SUM(CASE WHEN kind='drive' THEN value END), 0) drive_min
-                   FROM scores WHERE member_id=?""", (mid,)).fetchone()
+                   FROM scores WHERE member_id=? AND kind!='track'""", (mid,)).fetchone()
             firsts = 0
             for k in KINDS:
                 agg = "SUM" if k == "drive" else "MAX"
@@ -796,8 +825,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(400, "Give your car a name.")
             if car_id:
                 self.own_car(con, me, car_id)
-                con.execute("UPDATE cars SET name=?,model=?,board=?,firmware=?,battery=?,upgrades=? WHERE id=?",
-                            (*fields.values(), car_id))
+                # board / firmware / battery come from the car itself now; the form only sends name, model, upgrades
+                con.execute("UPDATE cars SET name=?,model=?,upgrades=? WHERE id=?",
+                            (fields["name"], fields["model"], fields["upgrades"], car_id))
             else:
                 n = con.execute("SELECT COUNT(*) FROM cars WHERE member_id=?", (me["id"],)).fetchone()[0]
                 if n >= MAX_CARS:
@@ -819,10 +849,11 @@ class Handler(BaseHTTPRequestHandler):
                 r = con.execute("SELECT MAX(value) v, COUNT(*) n, COALESCE(SUM(value), 0) t FROM scores WHERE car_id=? AND kind=?", (cid, k)).fetchone()
                 best[k] = {"best": r["v"], "count": r["n"], "total": r["t"]}
             photos = rows(con.execute("SELECT id FROM photos WHERE car_id=? ORDER BY id DESC", (cid,)))
-            recent = rows(con.execute("SELECT id,kind,value,note,created,graph IS NOT NULL AS has_graph FROM scores WHERE car_id=? ORDER BY created DESC, id DESC LIMIT 20", (cid,)))
+            recent = rows(con.execute("SELECT id,kind,value,note,created,graph IS NOT NULL AS has_graph FROM scores WHERE car_id=? AND kind!='track' ORDER BY created DESC, id DESC LIMIT 20", (cid,)))
+            track = rows(con.execute("SELECT id,value,note,created FROM scores WHERE car_id=? AND kind='track' ORDER BY created DESC LIMIT 60", (cid,)))
             car = dict(car)
             car["auto_sync"] = bool(car.pop("upload_key", None))
-            return self.send_json({"car": car, "best": best, "photos": photos, "recent": recent,
+            return self.send_json({"car": car, "best": best, "photos": photos, "recent": recent, "track": track,
                                    "mine": car["member_id"] == me["id"]})
 
         if m and method == "DELETE":

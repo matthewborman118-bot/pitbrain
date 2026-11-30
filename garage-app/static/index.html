@@ -354,7 +354,7 @@ const readText = (file) => new Promise((res, rej) => { const r = new FileReader(
 // ---------- layout ----------
 function navBar(active) {
   return h("nav", { class: "tabs" }, h("div", { class: "in" },
-    ...[["feed", "Home", ICON.feed], ["car", "My cars", ICON.car], ["ranks", "Trophies", ICON.ranks], ["inbox", "Messages", ICON.inbox], ["me", "Me", ICON.me]]
+    ...[["feed", "Home", ICON.feed], ["ranks", "Trophies", ICON.ranks], ["inbox", "Messages", ICON.inbox], ["car", "My cars", ICON.car], ["me", "Me", ICON.me]]
       .map(([k, l, ic]) => h("a", { href: "#" + k, class: active === k ? "on" : "", "aria-current": active === k ? "page" : null },
         svg(ic), l, k === "inbox" ? h("span", { class: "pill" + (UNREAD ? "" : " hide"), id: "unreadPill" }, String(UNREAD)) : null))));
 }
@@ -416,7 +416,7 @@ async function viewFeed() {
   const leaders = h("div", { class: "leaders" });
   shell("feed", composer, leaders, chips, list);
   api("/leaders").then(d => {
-    leaders.replaceChildren(...d.leaders.filter(x => x.leader).map(x => h("a", { class: "lead", href: "#ranks", onclick: () => { rankKind = x.kind; } },
+    leaders.replaceChildren(...d.leaders.filter(x => x.leader).map(x => h("a", { class: "lead", href: "#ranks/boards", onclick: () => { rankKind = x.kind; } },
       h("div", { class: "label" }, svg(I('<path d="M7 4h10v5a5 5 0 0 1-10 0z"/>', 12, 2.6)), x.label), h("div", { class: "mid" }, fmt(x.kind, x.leader.value)),
       h("div", { class: "sub ellipsis" }, x.leader.driver + " · " + x.leader.car), h("div", { class: "small" }, x.leader.when))));
   }).catch(() => {});
@@ -833,6 +833,19 @@ async function viewMedals() {
   const parts = [h("section", { class: "card progress-hero" }, ring, h("div", { class: "grow" },
     h("div", { class: "name" }, got ? "Your medal case" : "Start your medal case"),
     h("div", { class: "sub" }, nextUp ? "Closest: " + nextUp[0].name + " · " + nextUp[1].text : "Drive and the medals come to you.")))];
+  if (d.challenges) {
+    const ch = d.challenges, days = Math.max(1, Math.ceil((ch.ends - Date.now() / 1000) / 86400));
+    const fmtV = (c) => c.unit === "min" ? (c.value >= 60 ? (c.value / 60).toFixed(1) + " / " + (c.goal / 60) + " h" : Math.round(c.value) + " / " + (c.goal / 60) + " h") : Math.min(c.value, c.goal) + " / " + c.goal + " " + c.unit;
+    parts.push(h("div", { class: "section-title" }, h("h3", {}, "Challenges · " + ch.month.split(" ")[0]), h("span", { class: "small" }, days + (days === 1 ? " day left" : " days left"))),
+      h("section", { class: "card", style: "gap:14px" }, ...ch.challenges.map(c => h("div", { class: "row", style: "gap:12px;align-items:center" },
+        h("div", { style: "width:42px;height:42px;border-radius:12px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;" + (c.done ? "background:var(--good-dk);color:var(--good)" : "background:#241338;color:#c9a2ff") },
+          svg(c.done ? I('<path d="M5 12l5 5 9-10"/>', 22, 3) : I('<path d="M6 21V4M7 4h11l-2 4 2 4H7"/>', 20))),
+        h("div", { class: "grow" },
+          h("div", { class: "row" }, h("div", { class: "name grow" }, c.title), h("span", { class: "small", style: c.done ? "color:var(--good);font-weight:700" : "" }, c.done ? "Done" : fmtV(c))),
+          h("div", { class: "small", style: "margin:2px 0 6px" }, c.how),
+          h("div", { class: "bar", style: "width:100%;height:6px;margin:0" }, h("i", { style: "width:" + Math.min(100, c.value / c.goal * 100).toFixed(0) + "%;" + (c.done ? "background:var(--good)" : "background:#b07cff") }))))),
+        h("div", { class: "small" }, "Finish one and you get the Challenge Finisher medal automatically. New challenges every month.")));
+  }
   for (const [g, title, note] of GROUPS) {
     parts.push(h("div", { class: "section-title" }, h("h3", {}, title)), h("div", { class: "small", style: "margin:-6px 2px 10px" }, note));
     parts.push(h("div", { class: "medalgrid" }, ...MEDALS.filter(m => m.group === g).map(m => {
@@ -846,15 +859,15 @@ async function viewMedals() {
   box.replaceChildren(...parts);
 }
 function trophySeg(on) {
-  return h("div", { class: "seg" }, h("button", { class: on === "boards" ? "on" : "", onclick: () => { location.hash = "#ranks"; } }, "Leaderboards"),
-    h("button", { class: on === "medals" ? "on" : "", onclick: () => { location.hash = "#ranks/medals"; } }, "Medals"));
+  return h("div", { class: "seg" }, h("button", { class: on === "medals" ? "on" : "", onclick: () => { location.hash = "#ranks"; } }, "Medals"),
+    h("button", { class: on === "boards" ? "on" : "", onclick: () => { location.hash = "#ranks/boards"; } }, "Leaderboards"));
 }
 function medalCase(medals, isMe, name) {
   const by = {};
   for (const e of medals) (by[e.medal_id] = by[e.medal_id] || []).push(e);
   const ids = MEDALS.filter(m => by[m.id]);
   return [h("div", { class: "section-title" }, h("h3", {}, "Medals", h("span", { class: "small", style: "font-family:Inter;font-weight:500" }, " " + ids.length + " of " + MEDALS.length)),
-      isMe ? h("a", { href: "#ranks/medals" }, "See all") : null),
+      isMe ? h("a", { href: "#ranks" }, "See all") : null),
     ids.length ? h("div", { class: "card", style: "padding:10px 8px" }, h("div", { class: "shelf" }, ...ids.map(m => h("button", { onclick: () => medalSheet(m, by[m.id]) }, medalNode(m, 86), m.name + (by[m.id].length > 1 ? " ×" + by[m.id].length : "")))))
       : h("div", { class: "card small" }, isMe ? "No medals yet. Your first wheelie earns First Lift." : name + " hasn't earned a medal yet.")];
 }
@@ -1005,7 +1018,7 @@ function route() {
   document.querySelectorAll(".sheet-bg").forEach(s => s.remove());
   const [k, id] = location.hash.replace(/^#/, "").split("/");
   if (k === "car") return viewCar(id);
-  if (k === "ranks") return id === "medals" ? viewMedals() : viewRanks();
+  if (k === "ranks") return id === "boards" ? viewRanks() : viewMedals();
   if (k === "me") return viewMe();
   if (k === "user") return viewUser(id);
   if (k === "inbox") return viewInbox();

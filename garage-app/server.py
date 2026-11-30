@@ -7,6 +7,7 @@ which should be a folder on the USB drive.
 
 Run:  GARAGE_DATA=/mnt/garage-usb/garage-data python3 server.py
 """
+import calendar
 import json
 import os
 import re
@@ -159,9 +160,72 @@ def check_medals(con, mid, quiet=False):
         if r and r["member_id"] == mid:
             what = "longest wheelie" if k == "wheelie" else "biggest jump"
             give_medal(con, mid, "crown", f"1st place · {what} {r['value']:.1f} s", quiet=quiet)
+    check_challenges(con, mid, quiet=quiet)
     m = con.execute("SELECT founder_no FROM members WHERE id=?", (mid,)).fetchone()
     if m and m["founder_no"]:
         give_medal(con, mid, "founder", f"Founder #{m['founder_no']:03d}", quiet=quiet)
+
+
+# ---- automatic monthly challenges: 3 a month, picked from this list in rotation ----
+CHALLENGES = [
+    {"id": "wheelie_30", "title": "Wheelie Marathon", "goal": 30, "unit": "wheelies", "how": "Send 30 wheelies this month."},
+    {"id": "drive_120", "title": "Seat Time", "goal": 120, "unit": "min", "how": "Drive 2 hours this month."},
+    {"id": "long_3s_5", "title": "Hang Time", "goal": 5, "unit": "wheelies of 3 s+", "how": "Hold 5 wheelies of 3 seconds or longer."},
+    {"id": "days_8", "title": "Every Day Driver", "goal": 8, "unit": "days", "how": "Drive on 8 different days."},
+    {"id": "beat_pb", "title": "Beat Yourself", "goal": 1, "unit": "new best", "how": "Beat your own best wheelie from before this month."},
+    {"id": "sessions_10", "title": "Ten Sessions", "goal": 10, "unit": "sessions", "how": "Do 10 drive sessions this month."},
+    {"id": "long_5s_1", "title": "Five Second Hold", "goal": 1, "unit": "wheelie of 5 s+", "how": "Hold one wheelie of 5 seconds or longer."},
+    {"id": "wheelie_60", "title": "Sixty Lifts", "goal": 60, "unit": "wheelies", "how": "Send 60 wheelies this month."},
+    {"id": "drive_300", "title": "Long Haul", "goal": 300, "unit": "min", "how": "Drive 5 hours this month."},
+]
+
+
+def month_window(t):
+    lt = time.gmtime(t + TZ_OFFSET)
+    start = calendar.timegm((lt.tm_year, lt.tm_mon, 1, 0, 0, 0)) - TZ_OFFSET
+    ny, nm = (lt.tm_year + 1, 1) if lt.tm_mon == 12 else (lt.tm_year, lt.tm_mon + 1)
+    end = calendar.timegm((ny, nm, 1, 0, 0, 0)) - TZ_OFFSET
+    return start, end, lt.tm_year * 12 + lt.tm_mon - 1, time.strftime("%B %Y", lt)
+
+
+def month_challenges(t=None):
+    start, end, idx, label = month_window(t or now())
+    picks = [CHALLENGES[(idx * 3 + i) % len(CHALLENGES)] for i in range(3)]
+    return start, end, label, picks
+
+
+def challenge_progress(con, mid, t=None):
+    start, end, label, picks = month_challenges(t)
+    q = lambda sql, *a: con.execute(sql, (mid, start, end) + a).fetchone()[0] or 0
+    out = []
+    for c in picks:
+        i = c["id"]
+        if i.startswith("wheelie_"):
+            v = q("SELECT COUNT(*) FROM scores WHERE member_id=? AND created>=? AND created<? AND kind='wheelie'")
+        elif i.startswith("drive_"):
+            v = q("SELECT SUM(value) FROM scores WHERE member_id=? AND created>=? AND created<? AND kind='drive'")
+        elif i.startswith("long_"):
+            secs = 3 if i == "long_3s_5" else 5
+            v = q("SELECT COUNT(*) FROM scores WHERE member_id=? AND created>=? AND created<? AND kind='wheelie' AND value>=?", secs)
+        elif i == "days_8":
+            v = q(f"SELECT COUNT(DISTINCT (created + {TZ_OFFSET}) / 86400) FROM scores WHERE member_id=? AND created>=? AND created<?")
+        elif i == "sessions_10":
+            v = q("SELECT COUNT(*) FROM scores WHERE member_id=? AND created>=? AND created<? AND kind='drive'")
+        elif i == "beat_pb":
+            before = con.execute("SELECT MAX(value) FROM scores WHERE member_id=? AND kind='wheelie' AND created<?", (mid, start)).fetchone()[0]
+            best = q("SELECT MAX(value) FROM scores WHERE member_id=? AND created>=? AND created<? AND kind='wheelie'")
+            v = 1 if before is not None and best > before else 0
+        else:
+            v = 0
+        out.append(dict(c, value=round(v, 1), done=v >= c["goal"], period=f"{start}-{i}"))
+    return {"month": label, "ends": end, "challenges": out}
+
+
+def check_challenges(con, mid, quiet=False):
+    d = challenge_progress(con, mid)
+    for c in d["challenges"]:
+        if c["done"]:
+            give_medal(con, mid, "challenge", f"{c['title']} · {d['month']}", period=c["period"], quiet=quiet)
 
 
 def week_start(t):
@@ -608,6 +672,7 @@ class Handler(BaseHTTPRequestHandler):
             drivers = con.execute("SELECT COUNT(*) FROM members").fetchone()[0]
             return self.send_json({"have": have, "owners": owners, "drivers": drivers,
                                    "progress": member_progress(con, mid) if mid == me["id"] else None,
+                                   "challenges": challenge_progress(con, mid) if mid == me["id"] else None,
                                    "is_me": mid == me["id"]})
 
         if p == "/unread":

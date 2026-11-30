@@ -107,7 +107,7 @@ def board_for(fw):
     if fw.startswith('rmt'):
         return 'Pit Brain v2'
     if fw.startswith('car3'):
-        return 'Pit Brain Mini'
+        return 'Pit Brain V Mini'
     return ''
 
 

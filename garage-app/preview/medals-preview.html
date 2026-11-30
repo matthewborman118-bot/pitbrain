@@ -22,7 +22,7 @@ h2{font-size:19px;margin:26px 0 4px}
 .feed{margin-top:30px;background:#171d1a;border:1px solid rgba(255,255,255,.07);border-radius:22px;padding:18px;max-width:420px;display:flex;gap:14px;align-items:center}
 </style></head><body><div class="wrap">
 <h1>PIT BRAIN <span>MEDALS</span></h1>
-<div class="sub">Preview for Matt. Every medal is drawn by the app, so they look sharp on any phone and take no storage.</div>
+<div class="sub">Version 2: race-medal style. Every medal is drawn by the app, so it stays sharp on any phone and takes no storage.</div>
 <div id="out"></div>
 <div class="two">
 <div class="case"><div class="row"><h2 style="margin:0">Medal case</h2><span style="color:#8e9a93;font-size:13px">5 of 12</span></div>
@@ -35,9 +35,9 @@ h2{font-size:19px;margin:26px 0 4px}
 <script>
 const groups=[["drive","Driving medals","Anyone can earn these. The car sends the proof, so nobody types anything."],["crew","Pit Crew medals","Only for Pit Crew subscribers: weekly crowns, monthly challenges, and a year bar for each year."],["award","Awards","Given by Pit Brain for founders and event winners. Can't be bought."]];
 let html="";
-for(const [g,t,d] of groups){html+=`<h2>${t}</h2><div class="grp">${d}</div><div class="grid">`+MEDALS.filter(m=>m.group===g).map(m=>`<div class="m">${medalSvg(m,110)}<b>${m.name}</b><div class="how">${m.how}</div><span class="r ${m.rarity}">${m.rarity}</span></div>`).join("")+"</div>";}
+for(const [g,t,d] of groups){html+=`<h2>${t}</h2><div class="grp">${d}</div><div class="grid">`+MEDALS.filter(m=>m.group===g).map(m=>`<div class="m">${medalSvg(m,170)}<b>${m.name}</b><div class="how">${m.how}</div><span class="r ${m.rarity}">${m.rarity}</span></div>`).join("")+"</div>";}
 document.getElementById("out").innerHTML=html;
 const have=["first_lift","five_sec","century","crown","founder"];
-document.getElementById("shelf").innerHTML=MEDALS.slice(0,8).concat(MEDALS.slice(10,12)).slice(0,8).map(m=>`<div>${medalSvg(m,78,!have.includes(m.id))}<div>${m.name}</div></div>`).join("");
-document.getElementById("feed").innerHTML=medalSvg(MEDALS.find(m=>m.id==="crown"),70)+`<div><div style="font-size:15px"><b>Matt</b> <span style="color:#b9c3bc">earned a medal</span></div><div style="font-family:'Chakra Petch';font-size:22px;font-weight:700;color:#ffcc66">Crown Taker</div><div style="color:#8e9a93;font-size:13px">Took 1st place · longest wheelie 7.2 s</div></div>`;
+document.getElementById("shelf").innerHTML=MEDALS.slice(0,8).concat(MEDALS.slice(10,12)).slice(0,8).map(m=>`<div>${medalSvg(m,90,!have.includes(m.id))}<div>${m.name}</div></div>`).join("");
+document.getElementById("feed").innerHTML=medalSvg(MEDALS.find(m=>m.id==="crown"),80)+`<div><div style="font-size:15px"><b>Matt</b> <span style="color:#b9c3bc">earned a medal</span></div><div style="font-family:'Chakra Petch';font-size:22px;font-weight:700;color:#ffcc66">Crown Taker</div><div style="color:#8e9a93;font-size:13px">Took 1st place · longest wheelie 7.2 s</div></div>`;
 </script></body></html>

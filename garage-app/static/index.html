@@ -571,7 +571,7 @@ async function viewCar(id) {
   if (d.mine) currentCar = d.car.id;
   const c = d.car;
   const details = [c.model].filter(Boolean);
-  const synced = c.info_synced ? [c.board, c.firmware && ("Firmware " + c.firmware), c.battery].filter(Boolean) : [];
+  const synced = [c.board, c.firmware && ("Firmware " + c.firmware), c.battery].filter(Boolean);
   const top = h("section", { class: "card", style: "padding:0;overflow:hidden;gap:0" },
     c.photo_id ? h("img", { class: "photo", style: "border-radius:0;max-height:280px", src: "/photos/" + c.photo_id + ".jpg", alt: c.name })
       : h("button", { style: "height:150px;width:100%;border:0;background:#18241d;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;color:#7fa58c;font-size:13px", onclick: () => d.mine && addPic.click() },
@@ -584,7 +584,7 @@ async function viewCar(id) {
       details.length ? h("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, ...details.map(x => h("span", { class: "tag" }, x))) : null,
       synced.length ? h("div", { style: "display:flex;flex-wrap:wrap;gap:6px;align-items:center" },
         ...synced.map(x => h("span", { class: "tag", style: "background:var(--good-dk);color:#bfeed2" }, x)),
-        h("span", { class: "small", title: "Read from the car " + ago(c.info_synced) + " ago" }, "from the car · " + ago(c.info_synced))) : null,
+        c.info_synced ? h("span", { class: "small" }, "from the car · " + ago(c.info_synced)) : null) : null,
       c.auto_sync ? h("div", {}, h("span", { class: "badge good" }, svg(ICON.sync), "Auto-sync on")) : null));
   const b = d.best;
   const tiles = [];
@@ -1009,10 +1009,13 @@ async function loadAdmin(box) {
   const mb = (n) => (n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " MB";
   const gb = (n) => (n / 1e9).toFixed(1) + " GB";
   const nameIn = h("input", { placeholder: "Who's it for? e.g. Jacob", maxlength: 30 });
+  const carIn = h("input", { placeholder: "e.g. Traxxas Stampede (optional)", maxlength: 60 });
+  const modelIn = h("input", { placeholder: "e.g. Traxxas Stampede 2WD (optional)", maxlength: 60 });
   const made = h("div", {});
   const make = h("button", { class: "btn wide", onclick: async () => {
     try {
-      const r = await api("/admin/invites", { method: "POST", json: { name: nameIn.value } });
+      const r = await api("/admin/invites", { method: "POST", json: { name: nameIn.value, car: { name: carIn.value, model: modelIn.value } } });
+      if (carIn.value.trim()) toast("Account ready with " + carIn.value.trim());
       const link = location.origin + "/join/" + r.code;
       made.replaceChildren(h("div", { class: "stat mt" }, h("div", { class: "label" }, "Code for " + (nameIn.value || "a new driver")),
         h("div", { class: "code" }, r.code), h("div", { class: "small", style: "word-break:break-all" }, link),
@@ -1020,12 +1023,14 @@ async function loadAdmin(box) {
           const msg = "You're invited to the Pit Brain Garage: " + link;
           try { if (navigator.share) await navigator.share({ text: msg }); else { await navigator.clipboard.writeText(msg); toast("Copied"); } } catch (e) {}
         } }, "Share link")));
-      nameIn.value = "";
+      nameIn.value = ""; carIn.value = ""; modelIn.value = "";
     } catch (e) { toast(e.message); }
   } }, "Make sign-in code");
   box.replaceChildren(
     h("div", { class: "section-title" }, h("h3", {}, "Matt's controls")),
-    h("section", { class: "card" }, h("div", { class: "name" }, "Invite a driver"), field("Name", nameIn), make, made,
+    h("section", { class: "card" }, h("div", { class: "name" }, "Invite a driver"), field("Name", nameIn),
+      field("Their car (optional)", carIn, "Fill this in to have their account and car ready. They just open the link and type their name."),
+      field("Car model (optional)", modelIn), make, made,
       d.invites.length ? h("div", { class: "small mt" }, "Unused codes: ", ...d.invites.map(i => h("span", { class: "tag", style: "display:inline-block;margin:4px 4px 0 0" }, i.code + (i.name ? " (" + i.name + ")" : "")))) : null),
     giveAwardCard(d.members),
     h("section", { class: "card" }, h("div", { class: "name" }, "Help requests"),

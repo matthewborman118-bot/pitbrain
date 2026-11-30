@@ -252,6 +252,18 @@ def check_weekly(con):
                        period=f"{start}-{k}", when=end)
 
 
+def make_ready_account(con, name, car):
+    """A driver account made by an admin before the driver signs in, with their car filled in.
+    Their sign-in link opens it, and the name they type replaces this one."""
+    cur = con.execute("INSERT INTO members(name,token,is_admin,created) VALUES(?,?,0,?)",
+                      (clean(name, 30) or "Driver", secrets.token_urlsafe(32), now()))
+    mid = cur.lastrowid
+    con.execute("INSERT INTO cars(member_id,name,model,board,firmware,battery,upgrades,created) VALUES(?,?,?,?,?,?,?,?)",
+                (mid, clean(car.get("name"), 60), clean(car.get("model"), 60), clean(car.get("board"), 60),
+                 clean(car.get("firmware"), 60), clean(car.get("battery"), 60), clean(car.get("upgrades"), 200), now()))
+    return mid
+
+
 def unread_count(con, me_id):
     return con.execute("SELECT COUNT(*) FROM messages WHERE to_id=? AND read_at IS NULL", (me_id,)).fetchone()[0]
 
@@ -581,11 +593,14 @@ class Handler(BaseHTTPRequestHandler):
             inv = con.execute("SELECT * FROM invites WHERE code=? AND used_by IS NULL", (code,)).fetchone()
             if not inv:
                 raise ApiError(400, "That code didn't work. Check it with Matt.")
-            if inv["member_id"]:  # a code to sign an existing driver in on another phone/link
-                old = con.execute("SELECT token FROM members WHERE id=?", (inv["member_id"],)).fetchone()
+            if inv["member_id"]:  # a code to sign an existing (or ready-made) driver in on another phone/link
+                old = con.execute("SELECT token, last_seen FROM members WHERE id=?", (inv["member_id"],)).fetchone()
                 if not old:
                     raise ApiError(400, "That code didn't work. Check it with Matt.")
                 tok = old["token"]
+                name = clean(b.get("name"), 30)
+                if name and not old["last_seen"]:  # ready-made account: first sign-in sets the name they type
+                    con.execute("UPDATE members SET name=? WHERE id=?", (name, inv["member_id"]))
                 con.execute("UPDATE invites SET used_by=? WHERE code=?", (inv["member_id"], code))
             else:
                 name = clean(b.get("name") or inv["name"], 30) or "Driver"
@@ -1110,8 +1125,15 @@ class Handler(BaseHTTPRequestHandler):
             if p == "/admin/invites" and method == "POST":
                 b = self.json_body()
                 code = make_code()
-                con.execute("INSERT INTO invites(code,name,is_admin,created_by,created) VALUES(?,?,?,?,?)",
-                            (code, clean(b.get("name"), 30), 1 if b.get("admin") else 0, me["id"], now()))
+                name = clean(b.get("name"), 30)
+                car = b.get("car") if isinstance(b.get("car"), dict) else {}
+                if clean(car.get("name"), 60):  # ready-made account with their car already in it
+                    mid = make_ready_account(con, name or "Driver", car)
+                    con.execute("INSERT INTO invites(code,name,is_admin,created_by,created,member_id) VALUES(?,?,0,?,?,?)",
+                                (code, name, me["id"], now(), mid))
+                else:
+                    con.execute("INSERT INTO invites(code,name,is_admin,created_by,created) VALUES(?,?,?,?,?)",
+                                (code, name, 1 if b.get("admin") else 0, me["id"], now()))
                 con.commit()
                 return self.send_json({"ok": True, "code": code})
             m = re.fullmatch(r"/admin/invites/([A-Z0-9\-]+)", p)

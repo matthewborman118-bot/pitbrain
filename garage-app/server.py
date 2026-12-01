@@ -541,6 +541,8 @@ _join_tries = {}
 # ---- Matt's Pi files page (dashboard on :8765) through the Garage, admin sign-in only ----
 FILES_PREFIX = "/pi-files"
 FILES_PORT = int(os.environ.get("PI_FILES_PORT", "8765"))
+# the files page listens on the Pi's home address (not 127.0.0.1), so try both
+FILES_HOSTS = os.environ.get("PI_FILES_HOSTS", "127.0.0.1,192.168.12.162").split(",")
 _HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
         "transfer-encoding", "upgrade", "host", "content-length"}
 _URL_ATTR = re.compile(rb'''((?:href|src|action|poster|data-src)\s*=\s*["'])/(?!/|pi-files/)''', re.I)
@@ -664,12 +666,22 @@ class Handler(BaseHTTPRequestHandler):
                 if not v.strip():
                     continue
             if k.lower() in ("origin", "referer"):
-                v = re.sub(r"^https?://[^/]+(/pi-files)?", f"http://127.0.0.1:{FILES_PORT}", v)
+                v = re.sub(r"^https?://[^/]+(/pi-files)?", "http://{HOST}:%d" % FILES_PORT, v)
             hdrs[k] = v
-        hdrs["Host"] = f"127.0.0.1:{FILES_PORT}"
         n = int(self.headers.get("Content-Length") or 0)
         try:
-            up = http.client.HTTPConnection("127.0.0.1", FILES_PORT, timeout=60)
+            up = None
+            for host in FILES_HOSTS:
+                try:
+                    up = http.client.HTTPConnection(host.strip(), FILES_PORT, timeout=60)
+                    up.connect()
+                    break
+                except OSError:
+                    up = None
+            if up is None:
+                raise OSError("no files page")
+            hdrs = {k: v.replace("{HOST}", up.host) for k, v in hdrs.items()}
+            hdrs["Host"] = f"{up.host}:{FILES_PORT}"
             up.putrequest(method, rest, skip_host=True, skip_accept_encoding=True)
             for k, v in hdrs.items():
                 up.putheader(k, v)

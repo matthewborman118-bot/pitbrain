@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS medals(
   id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, medal_id TEXT NOT NULL,
   period TEXT NOT NULL DEFAULT '', detail TEXT DEFAULT '', earned INTEGER, given_by INTEGER,
   UNIQUE(member_id, medal_id, period));
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE INDEX IF NOT EXISTS messages_pair ON messages(to_id, from_id, id);
 CREATE INDEX IF NOT EXISTS scores_kind ON scores(kind, value);
 CREATE INDEX IF NOT EXISTS posts_created ON posts(created);
@@ -134,11 +135,92 @@ def member_progress(con, mid):
     return dict(r)
 
 
+# ---- status LEDs on the Pi (leds/pit_leds.py reads /api/leds once a second) ----
+LED_EVENTS = {"upload": 0, "record": 0, "test": 0}   # last time each happened (memory only)
+LED_DEFAULTS = {"on": True, "brightness": 40, "night": False, "night_from": "22:00", "night_to": "07:00"}
+
+
+def led_settings(con):
+    r = con.execute("SELECT value FROM settings WHERE key='leds'").fetchone()
+    out = dict(LED_DEFAULTS)
+    if r:
+        try:
+            out.update({k: v for k, v in json.loads(r["value"]).items() if k in LED_DEFAULTS})
+        except ValueError:
+            pass
+    return out
+
+
+def _read(path, default=""):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return default
+
+
+def _active(unit, user=True):
+    import subprocess
+    try:
+        r = subprocess.run(["systemctl"] + (["--user"] if user else []) + ["is-active", unit],
+                           capture_output=True, text=True, timeout=4)
+        return r.stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def pi_info():
+    """Read-only Pi health for Matt's controls (no sudo, nothing written)."""
+    import subprocess
+    out = {"host": os.uname().nodename}
+    t = _read("/sys/class/thermal/thermal_zone0/temp")
+    out["temp_c"] = round(int(t) / 1000, 1) if t.isdigit() else None
+    thr = _read("/sys/devices/platform/soc/soc:firmware/get_throttled")
+    if not thr:
+        try:
+            thr = subprocess.run(["vcgencmd", "get_throttled"], capture_output=True, text=True, timeout=4).stdout.split("=")[-1].strip()
+        except Exception:
+            thr = ""
+    try:
+        v = int(thr, 16)
+        out["power"] = {"raw": hex(v), "low_now": bool(v & 1), "throttled_now": bool(v & 6), "hot_now": bool(v & 8),
+                        "low_since_boot": bool(v & 0x10000), "throttled_since_boot": bool(v & 0x60000)}
+    except ValueError:
+        out["power"] = None
+    try:
+        out["load"] = float(_read("/proc/loadavg").split()[0])
+    except (ValueError, IndexError):
+        out["load"] = None
+    mem = {}
+    for line in _read("/proc/meminfo").splitlines():
+        k, _, rest = line.partition(":")
+        if k in ("MemTotal", "MemAvailable"):
+            mem[k] = int(rest.split()[0]) * 1024
+    out["mem_total"], out["mem_free"] = mem.get("MemTotal"), mem.get("MemAvailable")
+    try:
+        out["uptime"] = int(float(_read("/proc/uptime").split()[0]))
+    except (ValueError, IndexError):
+        out["uptime"] = None
+    disks = []
+    for label, path in (("SD card", "/"), ("Media drive", DATA)):
+        try:
+            u = shutil.disk_usage(path)
+            disks.append({"name": label, "free": u.free, "total": u.total})
+        except OSError:
+            disks.append({"name": label, "free": None, "total": None})
+    out["disks"] = disks
+    out["services"] = [{"name": n, "state": _active(u, user)} for n, u, user in (
+        ("Garage", "pit-garage", True), ("Public link (ngrok)", "pit-garage-ngrok", True),
+        ("Status lights", "pit-leds", True), ("Pi-hole", "pihole-FTL", False))]
+    return out
+
+
 def give_medal(con, mid, medal_id, detail="", period="", quiet=False, given_by=None, when=None):
     """Adds the medal if this driver doesn't have it yet (for this period). Returns True if new."""
     cur = con.execute("INSERT OR IGNORE INTO medals(member_id,medal_id,period,detail,earned,given_by) VALUES(?,?,?,?,?,?)",
                       (mid, medal_id, period, detail, when or now(), given_by))
     if cur.rowcount and not quiet:
+        LED_EVENTS["record"] = now()
         con.execute("INSERT INTO posts(member_id,kind,text,link,created) VALUES(?,?,?,?,?)",
                     (mid, "medal", medal_id, detail[:200], when or now()))
     return bool(cur.rowcount)
@@ -671,6 +753,7 @@ class Handler(BaseHTTPRequestHandler):
             cur = con.execute("INSERT INTO scores(car_id,member_id,kind,value,note,graph,log_file,log_name,created,ext_id,synced) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                               (car["id"], car["member_id"], kind, value, clean(b.get("note"), 200),
                                json.dumps(graph) if graph else None, log_file, ext, when, ext, now()))
+            LED_EVENTS["upload"] = now()
             if kind == "track":  # public on the car's Track tab only: no highlights, feed, medals
                 con.commit()
                 return self.send_json({"ok": True, "id": cur.lastrowid})
@@ -691,9 +774,20 @@ class Handler(BaseHTTPRequestHandler):
             if not b.get("quiet") and kind != "drive" and (tag or kind == "jump"):
                 con.execute("INSERT INTO posts(member_id,car_id,kind,score_id,text,created) VALUES(?,?,?,?,?,?)",
                             (car["member_id"], car["id"], "score", cur.lastrowid, tag, when))
+            if tag in ("TOP", "PB") and kind != "drive" and not b.get("quiet"):
+                LED_EVENTS["record"] = now()
             check_medals(con, car["member_id"], quiet=bool(b.get("quiet")))
             con.commit()
             return self.send_json({"ok": True, "id": cur.lastrowid, "personal_best": pb})
+
+        if p == "/leds" and method == "GET":
+            # for the LED helper on this Pi only (ngrok visitors arrive with X-Forwarded-For)
+            if self.client_address[0] != "127.0.0.1" or self.headers.get("X-Forwarded-For"):
+                raise ApiError(404, "Not found")
+            con.execute("SELECT 1 FROM members LIMIT 1")  # drive/database broken -> 500 -> red LED
+            free = disk_free()
+            return self.send_json({"settings": led_settings(con), "events": LED_EVENTS, "now": now(),
+                                   "disk": "low" if free < MIN_FREE_DISK + 3_000_000_000 else "ok"})
 
         me = self.me(con, required=(p != "/me"))
         if p == "/me":
@@ -1131,7 +1225,34 @@ class Handler(BaseHTTPRequestHandler):
                     "disk": {"free": disk_free(), "photos": folder_bytes(PHOTO_DIR),
                              "logs": folder_bytes(LOG_DIR), "db": os.path.getsize(DB_PATH),
                              "backups": folder_bytes(BACKUP_DIR), "data_dir": DATA},
+                    "leds": led_settings(con),
                 })
+            if p == "/admin/leds" and method == "POST":
+                b = self.json_body()
+                cur = led_settings(con)
+                if "on" in b:
+                    cur["on"] = bool(b["on"])
+                if "night" in b:
+                    cur["night"] = bool(b["night"])
+                if "brightness" in b:
+                    try:
+                        cur["brightness"] = max(1, min(100, int(b["brightness"])))
+                    except (TypeError, ValueError):
+                        raise ApiError(400, "Bad brightness")
+                for k in ("night_from", "night_to"):
+                    if k in b:
+                        v = str(b[k])
+                        if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", v):
+                            raise ApiError(400, "Use a time like 22:00")
+                        cur[k] = v
+                con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('leds',?)", (json.dumps(cur),))
+                con.commit()
+                return self.send_json({"ok": True, "leds": cur})
+            if p == "/admin/pi" and method == "GET":
+                return self.send_json(pi_info())
+            if p == "/admin/leds/test" and method == "POST":
+                LED_EVENTS["test"] = now()
+                return self.send_json({"ok": True})
             if p == "/admin/invites" and method == "POST":
                 b = self.json_body()
                 code = make_code()

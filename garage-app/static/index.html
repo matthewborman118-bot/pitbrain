@@ -107,6 +107,8 @@ a.who{color:var(--text);font-weight:600}
 .field input:focus,.field select:focus,.field textarea:focus,.input:focus{border-color:var(--accent-line);outline:none;box-shadow:0 0 0 3px rgba(255,138,76,.15)}
 .field textarea{min-height:96px;resize:vertical}
 .field input[type=file]{padding:8px;color:var(--muted);font-size:14px}
+.led-sw{width:22px;height:22px;accent-color:var(--accent,#ff7a1a)}
+.led-range{flex:1;accent-color:var(--accent,#ff7a1a)}
 input[type=file]::file-selector-button{border:0;border-radius:10px;background:var(--card3);color:var(--text);font-weight:600;padding:9px 14px;margin-right:12px}
 .field .hint{font-size:12px;color:var(--muted)}
 .note{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;gap:12px;align-items:flex-start;font-size:13px;color:var(--soft);margin-bottom:14px;line-height:1.5}
@@ -1015,6 +1017,54 @@ function giveAwardCard(members) {
     h("div", { class: "small" }, "Founder is given automatically when you set a founder number."),
     field("Driver", who), field("Medal", what), field("What for (shows on the medal)", detail), go);
 }
+function piCard() {
+  const body = h("div", { class: "small" }, "Loading…");
+  const gb = (n) => n == null ? "?" : (n / 1e9).toFixed(1) + " GB";
+  const dur = (s) => s == null ? "?" : s >= 86400 ? Math.floor(s / 86400) + " d " + Math.floor(s % 86400 / 3600) + " h" : Math.floor(s / 3600) + " h " + Math.floor(s % 3600 / 60) + " m";
+  const tile = (label, value, bad) => h("div", { class: "stat" }, h("div", { class: "label" }, label), h("div", { style: "font-weight:700;font-size:17px;color:" + (bad ? "#ff6b5e" : "inherit") }, value));
+  const load = async () => {
+    try {
+      const d = await api("/admin/pi");
+      const pw = d.power;
+      const power = !pw ? "?" : pw.low_now ? "LOW VOLTAGE now" : pw.throttled_now ? "Slowed down now" : pw.low_since_boot ? "OK (dipped since boot)" : "Good";
+      body.replaceChildren(
+        h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:8px" },
+          tile("Temperature", d.temp_c == null ? "?" : d.temp_c + " °C / " + Math.round(d.temp_c * 9 / 5 + 32) + " °F", d.temp_c > 75),
+          tile("Power", power, pw && (pw.low_now || pw.throttled_now)),
+          tile("Memory free", d.mem_free == null ? "?" : Math.round(d.mem_free / 1e6) + " of " + Math.round(d.mem_total / 1e6) + " MB", d.mem_free < 100e6),
+          tile("Up for", dur(d.uptime)),
+          ...d.disks.map(x => tile(x.name + " free", gb(x.free) + (x.total ? " of " + gb(x.total) : ""), x.free == null || x.free < 12e9)),
+          tile("CPU load", d.load == null ? "?" : d.load.toFixed(2), d.load > 3)),
+        h("div", { class: "small", style: "margin-top:8px;line-height:1.7" }, ...d.services.map(x => h("div", {}, (x.state === "active" ? "🟢 " : x.state === "unknown" ? "⚪ " : "🔴 ") + x.name + " · " + x.state))));
+    } catch (e) { body.replaceChildren(h("div", { class: "small" }, e.message)); }
+  };
+  load();
+  const home = location.hostname.startsWith("192.168.");
+  return h("section", { class: "card" }, h("div", { class: "row" }, h("div", { class: "name grow" }, "networkpi"), h("button", { class: "btn sm ghost", onclick: load }, "Refresh")),
+    body,
+    h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" },
+      h("a", { class: "btn sm", href: "http://192.168.12.162:8765/files", target: "_blank", rel: "noopener" }, "Files page (home Wi-Fi)"),
+      h("a", { class: "btn sm ghost", href: "http://100.82.37.74:8765/files", target: "_blank", rel: "noopener" }, "Files page (away, Tailscale)")),
+    home ? null : h("div", { class: "small" }, "The files page only opens on home Wi-Fi or with Tailscale on."));
+}
+function ledCard(L) {
+  if (!L) return null;
+  let timer;
+  const save = (patch) => api("/admin/leds", { method: "POST", json: patch }).then(r => { Object.assign(L, r.leds); }).catch(e => toast(e.message));
+  const sw = (checked, onchange) => h("input", { type: "checkbox", class: "led-sw", checked, onchange });
+  const pct = h("b", {}, L.brightness + "%");
+  const slider = h("input", { type: "range", min: 1, max: 100, value: L.brightness, class: "led-range", "aria-label": "LED brightness",
+    oninput: () => { pct.textContent = slider.value + "%"; clearTimeout(timer); timer = setTimeout(() => save({ brightness: +slider.value }), 250); } });
+  const from = h("input", { type: "time", value: L.night_from, class: "input", style: "min-height:38px;padding:0 8px", onchange: () => save({ night_from: from.value }) });
+  const to = h("input", { type: "time", value: L.night_to, class: "input", style: "min-height:38px;padding:0 8px", onchange: () => save({ night_to: to.value }) });
+  return h("section", { class: "card" }, h("div", { class: "name" }, "Pi status lights"),
+    h("div", { class: "small" }, "Light 1 status (green good, amber drive filling, purple public link down, red blinking Garage down). Light 2 flashes blue when a car uploads. Light 3 sparkles gold for a record or medal."),
+    h("label", { class: "row", style: "gap:10px" }, sw(L.on, (e) => save({ on: e.target.checked })), h("span", { class: "grow" }, "Lights on")),
+    h("div", { class: "row", style: "gap:10px" }, h("span", {}, "Brightness"), slider, pct),
+    h("label", { class: "row", style: "gap:10px" }, sw(L.night, (e) => save({ night: e.target.checked })), h("span", { class: "grow" }, "Off at night")),
+    h("div", { class: "row", style: "gap:8px" }, h("span", { class: "small" }, "from"), from, h("span", { class: "small" }, "to"), to),
+    h("button", { class: "btn sm ghost", style: "align-self:flex-start", onclick: () => api("/admin/leds/test", { method: "POST" }).then(() => toast("Watch the Pi: colors, then upload + record")).catch(e => toast(e.message)) }, "Test lights"));
+}
 async function loadAdmin(box) {
   let d;
   try { d = await api("/admin"); } catch (e) { box.replaceChildren(h("div", { class: "small" }, e.message)); return; }
@@ -1044,6 +1094,8 @@ async function loadAdmin(box) {
       field("Their car (optional)", carIn, "Fill this in to have their account and car ready. They just open the link and type their name."),
       field("Car model (optional)", modelIn), make, made,
       d.invites.length ? h("div", { class: "small mt" }, "Unused codes: ", ...d.invites.map(i => h("span", { class: "tag", style: "display:inline-block;margin:4px 4px 0 0" }, i.code + (i.name ? " (" + i.name + ")" : "")))) : null),
+    piCard(),
+    ledCard(d.leds),
     giveAwardCard(d.members),
     h("section", { class: "card" }, h("div", { class: "name" }, "Help requests"),
       d.help.length ? h("ul", { class: "list", style: "margin:0" }, ...d.help.map(x => h("li", { style: "background:var(--card2);flex-direction:column;align-items:stretch;gap:6px" },

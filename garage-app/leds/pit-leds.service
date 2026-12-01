@@ -1,0 +1,13 @@
+[Unit]
+Description=Pit Brain Garage status LEDs (SPI GPIO10)
+After=pit-garage.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/pit-garage/leds/pit_leds.py
+Restart=on-failure
+RestartSec=10
+MemoryMax=30M
+Nice=10
+
+[Install]
+WantedBy=default.target

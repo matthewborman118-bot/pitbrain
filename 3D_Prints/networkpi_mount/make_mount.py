@@ -20,6 +20,7 @@ CPU = (30.0, 30.0)                              # BCM2837B0 centre (approx.)
 FAN_Y = 30.0                                    # fan centred on the CPU row
 FIN_T, FIN_W = 6.0, 7.0                          # arm thickness (y) and bar width (behind the fan)
 FC = (-5.0, PT + 6.0)                            # fan front lower edge: left of the SD card, low
+BACK_D = 0.6
 RAISE = 0.8                                      # raised text/logo height
 
 def unit(a):
@@ -60,7 +61,7 @@ def fin_poly():
 FINP = fin_poly()
 X_MIN = min(p[0] for p in FINP) - 3.0
 X_MAX = 85.0
-BAND = 70.0
+BAND = 30.0
 Y_MIN, Y_MAX = 0.0, 56.0 + BAND
 LEFT_EXT = X_MIN
 
@@ -100,7 +101,7 @@ def deco_art():
     o = plate_outline()
     cs = cs + (o.offset(-1.2, JoinType.Round) - o.offset(-2.6, JoinType.Round))
     # checker strip under the title row
-    cs = cs + checker(X_MIN + 5.0, Y_MAX - 26.0, int((X_MAX - X_MIN - 10.0) / 2.2), 2, 2.2)
+    cs = cs + checker(X_MIN + 5.0, Y_MAX - 28.6, int((X_MAX - X_MIN - 10.0) / 2.2), 2, 2.2)
     # airflow chevrons between the fan arms, pointing at the CPU
     for k in range(3):
         cx = -22.0 + k * 5.5 if False else -24.0 + k * 5.0
@@ -112,53 +113,64 @@ def deco_art():
             L = math.hypot(x1 - x0, y1 - y0); ang = math.degrees(math.atan2(y1 - y0, x1 - x0))
             t = t + rect(0, -w / 2, L, w / 2).rotate(ang).translate([x0, y0]) + circle(w / 2, x1, y1)
         return t + ring(1.5, 0.6, *pts[-1]) + circle(w / 2, *pts[0])
-    cs = cs + trace([(X_MIN + 4.5, 15.0), (X_MIN + 13.0, 15.0), (X_MIN + 17.0, 11.0), (-6.0, 11.0)])
-    cs = cs + trace([(X_MIN + 13.5, 3.5 + 1.5), (X_MIN + 20.0, 5.0), (-4.0, 5.0)])
+    tr = truck(0, 0, 40.0); tb = tr.bounds(); k = min(17.0 / (tb[2] - tb[0]), 9.5 / (tb[3] - tb[1]))
+    tr = tr.scale([k, k]); tb = tr.bounds()
+    cs = cs + tr.translate([-3.0 - tb[2], 7.5 - (tb[1] + tb[3]) / 2])
+    # honeycomb badge under the Pi (raised, decorative; the Pi sits 0.2 in above it)
+    hx = CrossSection(); r = 3.4; dx = r * math.sqrt(3) + 1.6; dy = 1.5 * r + 1.4
+    for j in range(8):
+        for i in range(9):
+            x = 10.0 + i * dx + (dx / 2 if j % 2 else 0); y = 10.0 + j * dy
+            if x > 57 or y > 47 or min(math.hypot(x - a, y - b) for a, b in HOLES) < 8.0: continue
+            hx = hx + (hexagon(x, y, r) - hexagon(x, y, r - 1.0))
+    cs = cs + hx
     cs = cs + trace([(X_MIN + 4.5, 46.0), (X_MIN + 12.0, 46.0), (X_MIN + 16.0, 50.0), (-4.0, 50.0)])
     cs = cs + trace([(X_MIN + 8.0, 54.5), (-8.0, 54.5)])
     return cs
 
 def info_art():
-    """v3: big readable text (caps ~3.3 mm), Matt's info card"""
+    """v4 front: big words + logo only"""
     g, b = logo_bolt_small(19.0)
-    cs = (g - b).translate([X_MIN + 25.0, Y_MAX - 12.5])
-    title = text("networkpi", 11.0, 0, 0, width=56.0)
+    cs = (g - b).translate([X_MIN + 27.0, Y_MAX - 13.0])
+    title = text("networkpi", 11.0, 0, 0, width=54.0)
     tb = title.bounds()
-    cs = cs + title.translate([X_MIN + 38 + (tb[2] - tb[0]) / 2, Y_MAX - 10.5])
-    cs = cs + text("PIT BRAIN", 3.4, 0, 0, width=18.0).translate([X_MIN + 38 + 9.0, Y_MAX - 19.5])
-    lines = ["HOME 192.168.12.162    KODI HDMI",
-             "AWAY 100.82.37.74  (Tailscale)",
-             "SSH networkpi@192.168.12.162",
-             "DASH :8765  /files /gallery /library",
-             "PI-HOLE /admin      GARAGE :8090",
-             "SHARES  \\Media   \\Matt   \\Backup",
-             "stem-stillness-theatrics.ngrok-free.dev"]
-    x0, maxw = X_MIN + 5.5, X_MAX - X_MIN - 11.0
-    yy = Y_MAX - 32.5; ends = []
-    for s in lines:
-        t = text(s, 4.6, 0, 0)
-        bb = t.bounds()
-        if bb[2] - bb[0] > maxw:
-            k = maxw / (bb[2] - bb[0]); t = t.scale([k, k]); bb = t.bounds()
-        t = t.translate([x0 + (bb[2] - bb[0]) / 2, yy]); ends.append(t.bounds()[2])
-        cs = cs + t
-        yy -= 6.0
-    # monster truck in the gap right of the AWAY / SSH lines
-    left = max(ends[1], ends[2]) + 3.0; right = X_MAX - 5.0
-    ytop, ybot = Y_MAX - 35.5, Y_MAX - 48.0
-    tr = truck(0, 0, 40.0); tb = tr.bounds()
-    k = min((right - left) / (tb[2] - tb[0]), (ytop - ybot) / (tb[3] - tb[1]))
-    tr = tr.scale([k, k]); tb = tr.bounds()
-    cs = cs + tr.translate([right - tb[2], (ytop + ybot) / 2 - (tb[1] + tb[3]) / 2])
+    cs = cs + title.translate([X_MIN + 40 + (tb[2] - tb[0]) / 2, Y_MAX - 10.0])
+    cs = cs + text("PIT BRAIN", 3.6, 0, 0, width=20.0).translate([X_MIN + 40 + 10.0, Y_MAX - 21.5])
+    cs = cs + flag(X_MAX - 18.0, Y_MAX - 18.5, 10.0)
     return cs
 
+BACK_LINES = ["networkpi  -  PIT BRAIN",
+              "HOME 192.168.12.162   KODI HDMI",
+              "AWAY 100.82.37.74 (Tailscale)",
+              "SSH networkpi@192.168.12.162",
+              "DASH :8765 /files /gallery /library",
+              "PI-HOLE /admin    GARAGE :8090",
+              "SHARES \\\\192.168.12.162",
+              "\\Media   \\Matt   \\Backup",
+              "stem-stillness-theatrics",
+              ".ngrok-free.dev"]
+
+def back_art():
+    """v4 back (bed face): info card, cut in, mirrored so it reads from behind"""
+    x0, x1 = X_MIN + 15.0, X_MAX - 15.0
+    cs = CrossSection(); yy = Y_MAX - 8.0
+    for i, s in enumerate(BACK_LINES):
+        t = text(s, 5.4 if i == 0 else 4.7, 0, 0)
+        bb = t.bounds()
+        if bb[2] - bb[0] > x1 - x0:
+            k = (x1 - x0) / (bb[2] - bb[0]); t = t.scale([k, k]); bb = t.bounds()
+        cs = cs + t.translate([(x0 + x1) / 2, yy])
+        yy -= 7.0 if i == 0 else 6.0
+    cx = (X_MIN + X_MAX) / 2
+    return cs.translate([-cx, 0]).scale([-1, 1]).translate([cx, 0])
+
 def build():
-    plate = Manifold.extrude(plate_outline() - vents() - sum((tie_pair(x, y, h) for x, y, h in TIES), CrossSection()), PT)
+    plate = Manifold.extrude(plate_outline() - sum((tie_pair(x, y, h) for x, y, h in TIES), CrossSection()), PT)
     # standoffs
     for x, y in HOLES:
         plate = plate + Manifold.cylinder(SO_H + 0.01, SO_D / 2, SO_D / 2, 40).translate([x, y, PT - 0.01])
     for x, y in HOLES:
-        plate = plate - Manifold.cylinder(PT + SO_H + 2, SO_PILOT / 2, SO_PILOT / 2, 24).translate([x, y, -1])
+        plate = plate - Manifold.cylinder(PT + SO_H + 2, SO_PILOT / 2, SO_PILOT / 2, 24).translate([x, y, 1.2])
     # fan arms
     for yc in (FAN_Y - HOLE_P / 2, FAN_Y + HOLE_P / 2):
         plate = plate + xz_prism(FINP, yc - FIN_T / 2, yc + FIN_T / 2)
@@ -174,8 +186,9 @@ def build():
     tab = Manifold.cube([12.0, 11.0, tab_top]).translate([10.6 - 6.0, -10.0, 0])
     tab = tab - Manifold.cube([8.0, 6.0, 0.7]).translate([10.6 - 4.0, -8.5, tab_top - 0.6])  # glue pocket
     plate = plate + tab
-    holes = vents() + sum((tie_pair(x, y, h) for x, y, h in TIES), CrossSection())
+    holes = sum((tie_pair(x, y, h) for x, y, h in TIES), CrossSection())
     art = Manifold.extrude((info_art() + deco_art()) - holes.offset(0.8, JoinType.Round), RAISE).translate([0, 0, PT - 0.01])
+    plate = plate - Manifold.extrude(back_art(), BACK_D + 0.01).translate([0, 0, -0.01])
     return plate, art
 
 def fan_model():

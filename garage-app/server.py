@@ -104,10 +104,11 @@ FEED_SQL = """
            (SELECT COUNT(*) FROM comments x WHERE x.post_id=p.id) n_comments
     FROM posts p JOIN members m ON m.id=p.member_id
     LEFT JOIN cars c ON c.id=p.car_id LEFT JOIN scores s ON s.id=p.score_id
-    {where} ORDER BY p.created DESC, p.id DESC LIMIT {limit}"""
+    WHERE COALESCE(s.kind, '') != 'drive' {where} ORDER BY p.created DESC, p.id DESC LIMIT {limit}"""
 
 
 def feed_rows(con, me_id, where="", args=(), limit=30):
+    where = re.sub(r"^\s*WHERE\b", "AND", where)  # FEED_SQL already has a WHERE
     feed = rows(con.execute(FEED_SQL.format(where=where, limit=int(limit)), [me_id] + list(args)))
     for f in feed:
         f["graph"] = json.loads(f["graph"]) if f["graph"] else None
@@ -686,7 +687,8 @@ class Handler(BaseHTTPRequestHandler):
                 tag = ""
             # feed: only highlights (1st place, personal best, milestones), one card per drive session,
             # and jumps. Ordinary wheelies stay on the car page so the feed isn't 20 look-alike cards.
-            if not b.get("quiet") and (tag or kind in ("drive", "jump")):
+            # Drive sessions never go on the feed (Matt 12-01): they stay on the car's own page.
+            if not b.get("quiet") and kind != "drive" and (tag or kind == "jump"):
                 con.execute("INSERT INTO posts(member_id,car_id,kind,score_id,text,created) VALUES(?,?,?,?,?,?)",
                             (car["member_id"], car["id"], "score", cur.lastrowid, tag, when))
             check_medals(con, car["member_id"], quiet=bool(b.get("quiet")))

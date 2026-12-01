@@ -1,6 +1,6 @@
 # networkpi status lights (3 x SK6812)
 
-Wiring: see `networkpi_status_leds_wiring.png`. 5 V pin 2 (or 4) -> diode -> LED 5V, GND pin 20, data pin 19 (GPIO10, SPI MOSI) -> 330 ohm -> DIN.
+Wiring: see `networkpi_status_leds_wiring.png`. 5 V pin 2 (or 4) -> LED 5V (if they flicker: Mini-360 at 4.6-4.8 V off the 12 V), GND pin 20, data pin 19 (GPIO10, SPI MOSI) -> 330 ohm -> DIN.
 
 | Light | Means |
 |---|---|
@@ -26,7 +26,7 @@ cp leds/pit-leds.service ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now pit-leds
 python3 ~/pit-garage/leds/pit_leds.py test   # (stop the service first) 20 s demo
 ```
-RGBW strip? add `Environment=LED_ORDER=GRBW` to the service.
+Service is set for RGBW (Matt's car LEDs). Plain RGB: change LED_ORDER to GRB.
 
 # Files page away from home
 `/pi-files/...` on the Garage passes through to the Pi's own dashboard (:8765), only for an admin Garage sign-in

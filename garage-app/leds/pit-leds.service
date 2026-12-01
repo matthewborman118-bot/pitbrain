@@ -8,6 +8,7 @@ Restart=on-failure
 RestartSec=10
 MemoryMax=30M
 Nice=10
+Environment=LED_ORDER=GRBW
 
 [Install]
 WantedBy=default.target

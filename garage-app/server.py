@@ -1335,7 +1335,7 @@ class Handler(BaseHTTPRequestHandler):
                     "disk": {"free": disk_free(), "photos": folder_bytes(PHOTO_DIR),
                              "logs": folder_bytes(LOG_DIR), "db": os.path.getsize(DB_PATH),
                              "backups": folder_bytes(BACKUP_DIR), "data_dir": DATA},
-                    "leds": led_settings(con),
+                    "leds": led_settings(con) if _active("pit-leds") in ("active", "activating") else None,
                 })
             if p == "/admin/leds" and method == "POST":
                 b = self.json_body()

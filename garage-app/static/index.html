@@ -1039,13 +1039,10 @@ function piCard() {
     } catch (e) { body.replaceChildren(h("div", { class: "small" }, e.message)); }
   };
   load();
-  const home = location.hostname.startsWith("192.168.");
   return h("section", { class: "card" }, h("div", { class: "row" }, h("div", { class: "name grow" }, "networkpi"), h("button", { class: "btn sm ghost", onclick: load }, "Refresh")),
     body,
-    h("div", { class: "row", style: "gap:8px;flex-wrap:wrap" },
-      h("a", { class: "btn sm", href: "http://192.168.12.162:8765/files", target: "_blank", rel: "noopener" }, "Files page (home Wi-Fi)"),
-      h("a", { class: "btn sm ghost", href: "http://100.82.37.74:8765/files", target: "_blank", rel: "noopener" }, "Files page (away, Tailscale)")),
-    home ? null : h("div", { class: "small" }, "The files page only opens on home Wi-Fi or with Tailscale on."));
+    h("a", { class: "btn sm", style: "align-self:flex-start", href: "/pi-files/files" }, "Open Files page"),
+    h("div", { class: "small" }, "Works anywhere through the Garage link. Only your admin sign-in can open it. Big movies use up the free ngrok data, so keep it to photos and small files away from home."));
 }
 function ledCard(L) {
   if (!L) return null;

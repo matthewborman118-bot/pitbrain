@@ -8,6 +8,6 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => self.clients.claim());
 self.addEventListener("fetch", (e) => {
   const u = new URL(e.request.url);
-  if (e.request.method !== "GET" || u.pathname.startsWith("/api/") || u.pathname.startsWith("/photos/")) return;
+  if (e.request.method !== "GET" || u.pathname.startsWith("/api/") || u.pathname.startsWith("/photos/") || u.pathname.startsWith("/pi-files")) return;
   e.respondWith(fetch(e.request).catch(() => caches.match(e.request).then((r) => r || caches.match("/"))));
 });

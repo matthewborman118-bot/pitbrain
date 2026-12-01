@@ -538,6 +538,23 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
 
 _join_tries = {}
 
+# ---- Matt's Pi files page (dashboard on :8765) through the Garage, admin sign-in only ----
+FILES_PREFIX = "/pi-files"
+FILES_PORT = int(os.environ.get("PI_FILES_PORT", "8765"))
+_HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
+        "transfer-encoding", "upgrade", "host", "content-length"}
+_URL_ATTR = re.compile(rb'''((?:href|src|action|poster|data-src)\s*=\s*["'])/(?!/|pi-files/)''', re.I)
+_URL_CSS = re.compile(rb'''url\((["']?)/(?!/|pi-files/)''', re.I)
+# fetch / XHR / form posts that build "/something" in JavaScript get the prefix too
+_PATCH = (b"<script>(function(){var P='" + FILES_PREFIX.encode() + b"';function f(u){return (typeof u==='string'&&u[0]==='/'&&u[1]!=='/'&&u.indexOf(P+'/')!==0&&u!==P)?P+u:u}"
+          b"var F=window.fetch;window.fetch=function(u,o){return F.call(this,typeof u==='string'?f(u):u,o)};"
+          b"var O=XMLHttpRequest.prototype.open;XMLHttpRequest.prototype.open=function(m,u){arguments[1]=f(u);return O.apply(this,arguments)};"
+          b"var A=window.location.assign.bind(window.location);window.location.assign=function(u){A(f(u))};"
+          b"var E=window.EventSource;if(E){window.EventSource=function(u,o){return new E(f(u),o)}}})();</script>")
+_BAR = (b'<div style="position:sticky;top:0;z-index:99999;background:#151a17;color:#eef2ee;font:600 14px system-ui;'
+        b'padding:8px 12px;display:flex;gap:12px;align-items:center"><a href="/#me" style="color:#ff8a4c;text-decoration:none">'
+        b'&larr; Garage</a><span style="opacity:.7">networkpi files (only you can see this)</span></div>')
+
 
 def clean(s, n=MAX_TEXT):
     s = str(s or "").strip()
@@ -619,11 +636,104 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         self.route("DELETE")
 
+    def do_PUT(self):
+        self.route("PUT")
+
+    def do_HEAD(self):
+        self.route("HEAD")
+
+    def pi_files(self, method):
+        """Passes the request to the Pi's own files page. Only Matt (admin) gets through."""
+        import http.client
+        con = db()
+        try:
+            me = self.me(con, required=False)
+        finally:
+            con.close()
+        if not me or not me["is_admin"]:
+            raise ApiError(404, "Not found")   # don't even admit it exists
+        rest = self.path[len(FILES_PREFIX):] or "/"
+        if not rest.startswith("/"):
+            rest = "/" + rest
+        hdrs = {}
+        for k, v in self.headers.items():
+            if k.lower() in _HOP or k.lower().startswith("x-forwarded") or k.lower() == "accept-encoding":
+                continue
+            if k.lower() == "cookie":   # never hand the Garage sign-in to the other app
+                v = "; ".join(c for c in v.split(";") if not c.strip().startswith("garage="))
+                if not v.strip():
+                    continue
+            if k.lower() in ("origin", "referer"):
+                v = re.sub(r"^https?://[^/]+(/pi-files)?", f"http://127.0.0.1:{FILES_PORT}", v)
+            hdrs[k] = v
+        hdrs["Host"] = f"127.0.0.1:{FILES_PORT}"
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            up = http.client.HTTPConnection("127.0.0.1", FILES_PORT, timeout=60)
+            up.putrequest(method, rest, skip_host=True, skip_accept_encoding=True)
+            for k, v in hdrs.items():
+                up.putheader(k, v)
+            if n or method in ("POST", "PUT"):
+                up.putheader("Content-Length", str(n))
+            up.endheaders()
+            left = n
+            while left > 0:   # stream uploads in pieces (no big file in memory)
+                chunk = self.rfile.read(min(65536, left))
+                if not chunk:
+                    break
+                up.send(chunk)
+                left -= len(chunk)
+            r = up.getresponse()
+        except OSError:
+            raise ApiError(502, "The Pi's files page isn't answering (port %d)." % FILES_PORT)
+        ctype = r.getheader("Content-Type", "")
+        html = "text/html" in ctype
+        self.send_response(r.status)
+        for k, v in r.getheaders():
+            kl = k.lower()
+            if kl in _HOP or (html and kl == "content-length"):
+                continue
+            if kl == "location" and v.startswith("/") and not v.startswith("//"):
+                v = FILES_PREFIX + v
+            elif kl == "location":
+                v = re.sub(rf"^https?://(127\.0\.0\.1|localhost|192\.168\.12\.162):{FILES_PORT}", FILES_PREFIX, v)
+            if kl == "set-cookie":
+                v = re.sub(r"(?i)path=/(?!pi-files)", "Path=" + FILES_PREFIX + "/", v)
+            self.send_header(k, v)
+        self.send_header("X-Robots-Tag", "noindex")
+        self.send_header("Cache-Control", "private, no-store")
+        if html:
+            data = r.read(8_000_000)
+            data = _URL_CSS.sub(rb"url(\1" + FILES_PREFIX.encode() + b"/", _URL_ATTR.sub(rb"\1" + FILES_PREFIX.encode() + b"/", data))
+            m = re.search(rb"<head[^>]*>", data, re.I)
+            data = data[:m.end()] + _PATCH + data[m.end():] if m else _PATCH + data
+            m = re.search(rb"<body[^>]*>", data, re.I)
+            if m:
+                data = data[:m.end()] + _BAR + data[m.end():]
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            if method != "HEAD":
+                self.wfile.write(data)
+        else:
+            self.end_headers()
+            if method != "HEAD":
+                while True:   # stream downloads / videos (Range requests pass straight through)
+                    chunk = r.read(65536)
+                    if not chunk:
+                        break
+                    try:
+                        self.wfile.write(chunk)
+                    except OSError:
+                        break
+        up.close()
+
     def route(self, method):
         u = urlparse(self.path)
         path = u.path
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         try:
+            if path == FILES_PREFIX or path.startswith(FILES_PREFIX + "/"):
+                return self.pi_files(method)
             if path.startswith("/api/"):
                 con = db()
                 try:

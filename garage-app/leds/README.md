@@ -27,3 +27,10 @@ systemctl --user daemon-reload && systemctl --user enable --now pit-leds
 python3 ~/pit-garage/leds/pit_leds.py test   # (stop the service first) 20 s demo
 ```
 RGBW strip? add `Environment=LED_ORDER=GRBW` to the service.
+
+# Files page away from home
+`/pi-files/...` on the Garage passes through to the Pi's own dashboard (:8765), only for an admin Garage sign-in
+(everyone else gets "Not found"). No new ports; it rides the existing ngrok link. Links in its pages get a
+`/pi-files` prefix and a "Garage" bar on top. Uploads/downloads stream (no big files in memory).
+Trade-offs: the Garage admin sign-in becomes the key to the Pi's files from anywhere; ngrok free data is limited,
+so big movies away from home can use it up and take the Garage link down until it resets.

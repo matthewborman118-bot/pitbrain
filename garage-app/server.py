@@ -299,7 +299,8 @@ def setup():
     for table, col, typ in (("invites", "member_id", "INTEGER"), ("cars", "upload_key", "TEXT"),
                             ("scores", "ext_id", "TEXT"), ("scores", "synced", "INTEGER"),
                             ("members", "last_seen", "INTEGER"), ("members", "bio", "TEXT"),
-                            ("members", "home", "TEXT"), ("cars", "info_synced", "INTEGER")):
+                            ("members", "home", "TEXT"), ("cars", "info_synced", "INTEGER"),
+                            ("cars", "last_sync", "INTEGER")):
         cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
         if col not in cols:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
@@ -623,8 +624,8 @@ class Handler(BaseHTTPRequestHandler):
             b = self.json_body()
             vals = {k: clean(b.get(k), 60) for k in ("board", "firmware", "battery")}
             con.execute("UPDATE cars SET board=COALESCE(NULLIF(?,''),board), firmware=COALESCE(NULLIF(?,''),firmware),"
-                        " battery=COALESCE(NULLIF(?,''),battery), info_synced=? WHERE id=?",
-                        (vals["board"], vals["firmware"], vals["battery"], now(), car["id"]))
+                        " battery=COALESCE(NULLIF(?,''),battery), info_synced=?, last_sync=? WHERE id=?",
+                        (vals["board"], vals["firmware"], vals["battery"], now(), now(), car["id"]))
             con.commit()
             return self.send_json({"ok": True})
 
@@ -644,6 +645,8 @@ class Handler(BaseHTTPRequestHandler):
                 kind = "track"  # the race laptop's camera lap sessions
             if kind not in KINDS and kind != "track":
                 raise ApiError(400, "Unknown kind")
+            con.execute("UPDATE cars SET last_sync=? WHERE id=?", (now(), car["id"]))
+            con.commit()
             if con.execute("SELECT 1 FROM scores WHERE car_id=? AND ext_id=?", (car["id"], ext)).fetchone():
                 return self.send_json({"ok": True, "duplicate": True})
             try:
@@ -868,6 +871,11 @@ class Handler(BaseHTTPRequestHandler):
             track = rows(con.execute("SELECT id,value,note,created FROM scores WHERE car_id=? AND kind='track' ORDER BY created DESC LIMIT 60", (cid,)))
             car = dict(car)
             car["auto_sync"] = bool(car.pop("upload_key", None))
+            # total drive time = driving sessions + camera-track sessions (all real time on the car)
+            t = con.execute("SELECT COALESCE(SUM(value), 0), MAX(synced) FROM scores WHERE car_id=? AND kind IN ('drive','track')",
+                            (cid,)).fetchone()
+            car["drive_total"] = t[0]
+            car["last_sync"] = max((x for x in (car.get("last_sync"), car.get("info_synced"), t[1]) if x), default=None)
             return self.send_json({"car": car, "best": best, "photos": photos, "recent": recent, "track": track,
                                    "mine": car["member_id"] == me["id"]})
 

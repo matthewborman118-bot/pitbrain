@@ -5,7 +5,7 @@ z = 0 at the plate bottom (plate prints flat, this face on the bed)."""
 import os, sys, math, numpy as np
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE)
 from manifold3d import Manifold, CrossSection, FillRule, JoinType
-from lid_art import text, rect, circle
+from lid_art import text, rect, circle, ring, checker, truck, flag, poly
 from logos import logo_bolt_small
 
 FAN = float(os.environ.get("FAN", 30))          # fan size (30 or 40)
@@ -20,7 +20,7 @@ CPU = (30.0, 30.0)                              # BCM2837B0 centre (approx.)
 FAN_Y = 30.0                                    # fan centred on the CPU row
 FIN_T, FIN_W = 6.0, 7.0                          # arm thickness (y) and bar width (behind the fan)
 FC = (-5.0, PT + 6.0)                            # fan front lower edge: left of the SD card, low
-RAISE = 0.6                                      # raised text/logo height
+RAISE = 0.8                                      # raised text/logo height
 
 def unit(a):
     return np.array([math.cos(a), math.sin(a)]), np.array([math.sin(a), -math.cos(a)])   # u along fan (up-right), n = blow dir
@@ -60,7 +60,7 @@ def fin_poly():
 FINP = fin_poly()
 X_MIN = min(p[0] for p in FINP) - 3.0
 X_MAX = 85.0
-BAND = 47.0
+BAND = 70.0
 Y_MIN, Y_MAX = 0.0, 56.0 + BAND
 LEFT_EXT = X_MIN
 
@@ -79,36 +79,77 @@ def tie_pair(cx, cy, horiz=True, gap=9.0):
 
 TIES = [(X_MIN + 8, Y_MAX - 8, True), (X_MAX - 8, Y_MAX - 8, True), (X_MIN + 7.5, 7.5, False), (75.0, 12.0, True)]
 
+def hexagon(cx, cy, r):
+    return CrossSection([[(cx + r * math.cos(math.radians(60 * i + 30)), cy + r * math.sin(math.radians(60 * i + 30))) for i in range(6)]], FillRule.NonZero)
+
 def vents():
+    """honeycomb under the Pi (v3), kept clear of the standoffs"""
+    cs = CrossSection(); r = 3.4; dx = r * math.sqrt(3) + 1.6; dy = 1.5 * r + 1.4
+    for j in range(-1, 12):
+        for i in range(-1, 14):
+            x = 9.0 + i * dx + (dx / 2 if j % 2 else 0); y = 10.0 + j * dy
+            if not (9.0 <= x <= 56.0 and 9.5 <= y <= 47.0): continue
+            if min(math.hypot(x - hx, y - hy) for hx, hy in HOLES) < 8.0: continue
+            cs = cs + hexagon(x, y, r)
+    return cs
+
+def deco_art():
+    """racing / circuit decoration (v3)"""
     cs = CrossSection()
-    for i in range(6):                              # long slots under the board, clear of the standoffs
-        x = 11.0 + i * 8.0
-        cs = cs + slot(x, 28.0, w=34.0, h=3.6, ang=90)
+    # raised frame round the plate
+    o = plate_outline()
+    cs = cs + (o.offset(-1.2, JoinType.Round) - o.offset(-2.6, JoinType.Round))
+    # checker strip under the title row
+    cs = cs + checker(X_MIN + 5.0, Y_MAX - 26.0, int((X_MAX - X_MIN - 10.0) / 2.2), 2, 2.2)
+    # airflow chevrons between the fan arms, pointing at the CPU
+    for k in range(3):
+        cx = -22.0 + k * 5.5 if False else -24.0 + k * 5.0
+        cs = cs + poly([(cx, 24.0), (cx + 4.0, 30.0), (cx, 36.0), (cx - 1.8, 36.0), (cx + 2.2, 30.0), (cx - 1.8, 24.0)][::-1])
+    # circuit traces + pads on the left wing (below and above the arms)
+    def trace(pts, w=1.1):
+        t = CrossSection()
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            L = math.hypot(x1 - x0, y1 - y0); ang = math.degrees(math.atan2(y1 - y0, x1 - x0))
+            t = t + rect(0, -w / 2, L, w / 2).rotate(ang).translate([x0, y0]) + circle(w / 2, x1, y1)
+        return t + ring(1.5, 0.6, *pts[-1]) + circle(w / 2, *pts[0])
+    cs = cs + trace([(X_MIN + 4.5, 15.0), (X_MIN + 13.0, 15.0), (X_MIN + 17.0, 11.0), (-6.0, 11.0)])
+    cs = cs + trace([(X_MIN + 13.5, 3.5 + 1.5), (X_MIN + 20.0, 5.0), (-4.0, 5.0)])
+    cs = cs + trace([(X_MIN + 4.5, 46.0), (X_MIN + 12.0, 46.0), (X_MIN + 16.0, 50.0), (-4.0, 50.0)])
+    cs = cs + trace([(X_MIN + 8.0, 54.5), (-8.0, 54.5)])
     return cs
 
 def info_art():
-    """raised text + logo in the band above the GPIO edge (Matt's info card, 12-01)"""
-    g, b = logo_bolt_small(15.0)
-    cs = (g - b).translate([X_MIN + 24.5, Y_MAX - 11.0])
-    title = text("networkpi", 9.0, 0, 0, width=44.0)
+    """v3: big readable text (caps ~3.3 mm), Matt's info card"""
+    g, b = logo_bolt_small(19.0)
+    cs = (g - b).translate([X_MIN + 25.0, Y_MAX - 12.5])
+    title = text("networkpi", 11.0, 0, 0, width=56.0)
     tb = title.bounds()
-    cs = cs + title.translate([X_MIN + 35 + (tb[2] - tb[0]) / 2, Y_MAX - 9.0])
-    cs = cs + text("PIT BRAIN", 3.0, 0, 0, width=15.0).translate([X_MAX - 26.0, Y_MAX - 9.0])
-    lines = ["Home 192.168.12.162   Away (Tailscale) 100.82.37.74",
-             "SSH networkpi@192.168.12.162      Kodi on HDMI",
-             "Dashboard :8765   /files   /gallery   /library",
-             "Pi-hole 192.168.12.162/admin    Garage :8090",
-             "Shares \\\\192.168.12.162\\Media   \\Matt   \\Backup",
+    cs = cs + title.translate([X_MIN + 38 + (tb[2] - tb[0]) / 2, Y_MAX - 10.5])
+    cs = cs + text("PIT BRAIN", 3.4, 0, 0, width=18.0).translate([X_MIN + 38 + 9.0, Y_MAX - 19.5])
+    lines = ["HOME 192.168.12.162    KODI HDMI",
+             "AWAY 100.82.37.74  (Tailscale)",
+             "SSH networkpi@192.168.12.162",
+             "DASH :8765  /files /gallery /library",
+             "PI-HOLE /admin      GARAGE :8090",
+             "SHARES  \\Media   \\Matt   \\Backup",
              "stem-stillness-theatrics.ngrok-free.dev"]
-    x0, maxw = X_MIN + 5.0, X_MAX - X_MIN - 10.0
-    yy = Y_MAX - 21.0
+    x0, maxw = X_MIN + 5.5, X_MAX - X_MIN - 11.0
+    yy = Y_MAX - 32.5; ends = []
     for s in lines:
-        t = text(s, 3.3, 0, 0)
+        t = text(s, 4.6, 0, 0)
         bb = t.bounds()
         if bb[2] - bb[0] > maxw:
             k = maxw / (bb[2] - bb[0]); t = t.scale([k, k]); bb = t.bounds()
-        cs = cs + t.translate([x0 + (bb[2] - bb[0]) / 2, yy])
-        yy -= 4.7
+        t = t.translate([x0 + (bb[2] - bb[0]) / 2, yy]); ends.append(t.bounds()[2])
+        cs = cs + t
+        yy -= 6.0
+    # monster truck in the gap right of the AWAY / SSH lines
+    left = max(ends[1], ends[2]) + 3.0; right = X_MAX - 5.0
+    ytop, ybot = Y_MAX - 35.5, Y_MAX - 48.0
+    tr = truck(0, 0, 40.0); tb = tr.bounds()
+    k = min((right - left) / (tb[2] - tb[0]), (ytop - ybot) / (tb[3] - tb[1]))
+    tr = tr.scale([k, k]); tb = tr.bounds()
+    cs = cs + tr.translate([right - tb[2], (ytop + ybot) / 2 - (tb[1] + tb[3]) / 2])
     return cs
 
 def build():
@@ -133,7 +174,8 @@ def build():
     tab = Manifold.cube([12.0, 11.0, tab_top]).translate([10.6 - 6.0, -10.0, 0])
     tab = tab - Manifold.cube([8.0, 6.0, 0.7]).translate([10.6 - 4.0, -8.5, tab_top - 0.6])  # glue pocket
     plate = plate + tab
-    art = Manifold.extrude(info_art(), RAISE).translate([0, 0, PT - 0.01])
+    holes = vents() + sum((tie_pair(x, y, h) for x, y, h in TIES), CrossSection())
+    art = Manifold.extrude((info_art() + deco_art()) - holes.offset(0.8, JoinType.Round), RAISE).translate([0, 0, PT - 0.01])
     return plate, art
 
 def fan_model():

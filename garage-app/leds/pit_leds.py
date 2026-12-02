@@ -127,7 +127,7 @@ def frame(t, st):
         led1 = RED if int(t * 2) % 2 == 0 else (0, 0, 0)
     else:
         led1 = {"ok": GREEN, "low": AMBER, "link": PURPLE}[s]
-        led1 = blend(led1, 0.55)                    # status sits a bit dimmer than events
+        led1 = blend(led1, 0.8)                     # status sits a little dimmer than events
     led2 = (0, 0, 0)
     a = t - st["up_t"]
     if 0 <= a < 1.2:
@@ -194,7 +194,8 @@ def main():
         if (not settings.get("on") or in_night(settings)) and not testing:
             pixels = [(0, 0, 0)] * N
         else:
-            k = MAX_LEVEL * (max(1, min(100, int(settings.get("brightness", 40)))) / 100) ** 2
+            # linear slider (the old squared curve made 40 % about 1/18 power: status green looked off)
+            k = MAX_LEVEL * max(1, min(100, int(settings.get("brightness", 40)))) / 100
             pixels = [scale(c, k) for c in frame(t, st)]
         if pixels != last or t >= next_rewrite:
             strip.show(pixels)

@@ -1,7 +1,7 @@
 import trimesh, numpy as np
 from shapely.geometry import Polygon
 from trimesh.creation import cylinder, cone, extrude_polygon
-D=18.0; H=57.5; LEAN=1.35
+D=20.0; H=57.5; LEAN=2.31
 W=66.0; T=5.0; PY=90.0; LIP=3.0; LH=8.0; PX=56.0
 DEPTH=2.0+PY+LIP; AT=5.0; AH=45.0
 face_bot=D-LEAN*AH/H

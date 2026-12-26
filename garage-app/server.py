@@ -25,6 +25,7 @@ from urllib.parse import parse_qs, urlparse
 
 import backup
 import mailer
+import push
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -50,6 +51,7 @@ SUPPORT_EMAIL = os.environ.get("GARAGE_SUPPORT_EMAIL", "")          # gets an al
 BACKUP2 = os.environ.get("GARAGE_BACKUP2", "")                      # second backup folder, on another drive
 # proxies on this machine (ngrok, a web server) that say who the real visitor is
 TRUSTED_PROXIES = {"127.0.0.1", "::1"} | set(filter(None, os.environ.get("GARAGE_TRUSTED_PROXIES", "").split(",")))
+PI_TOOLS = os.environ.get("GARAGE_PI_TOOLS", "on") != "off"           # Pi health card and files page for the admin
 CODE_MINUTES = 10               # emailed codes
 DEVICE_CODE_HOURS = 24          # "sign in on another phone" codes
 SESSION_DAYS = 365              # signed out after this long without a visit
@@ -113,6 +115,15 @@ CREATE TABLE IF NOT EXISTS email_codes(
   hash TEXT NOT NULL, tries INTEGER DEFAULT 0, created INTEGER);
 CREATE TABLE IF NOT EXISTS help_messages(
   id INTEGER PRIMARY KEY, help_id INTEGER NOT NULL, staff INTEGER DEFAULT 0, text TEXT NOT NULL, created INTEGER);
+CREATE TABLE IF NOT EXISTS notes(
+  id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, actor_id INTEGER, kind TEXT NOT NULL, text TEXT NOT NULL,
+  link TEXT DEFAULT '', created INTEGER, seen INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS notes_member ON notes(member_id, id);
+CREATE TABLE IF NOT EXISTS push_subs(url TEXT PRIMARY KEY, member_id INTEGER NOT NULL, session TEXT, created INTEGER);
+CREATE TABLE IF NOT EXISTS blocks(member_id INTEGER, blocked_id INTEGER, PRIMARY KEY(member_id, blocked_id));
+CREATE TABLE IF NOT EXISTS reports(
+  id INTEGER PRIMARY KEY, member_id INTEGER NOT NULL, about_id INTEGER, kind TEXT NOT NULL, target_id INTEGER,
+  reason TEXT DEFAULT '', quote TEXT DEFAULT '', status TEXT DEFAULT 'open', created INTEGER);
 CREATE INDEX IF NOT EXISTS help_messages_help ON help_messages(help_id, id);
 CREATE INDEX IF NOT EXISTS messages_pair ON messages(to_id, from_id, id);
 CREATE INDEX IF NOT EXISTS scores_kind ON scores(kind, value);
@@ -131,9 +142,13 @@ FEED_SQL = """
     WHERE COALESCE(s.kind, '') != 'drive' {where} ORDER BY p.created DESC, p.id DESC LIMIT {limit}"""
 
 
+# drivers this one blocked, and drivers who blocked this one
+HIDDEN = "SELECT blocked_id FROM blocks WHERE member_id=? UNION SELECT member_id FROM blocks WHERE blocked_id=?"
+
+
 def feed_rows(con, me_id, where="", args=(), limit=30):
-    where = re.sub(r"^\s*WHERE\b", "AND", where)  # FEED_SQL already has a WHERE
-    feed = rows(con.execute(FEED_SQL.format(where=where, limit=int(limit)), [me_id] + list(args)))
+    where = re.sub(r"^\s*WHERE\b", "AND", where) + " AND p.member_id NOT IN (" + HIDDEN + ")"  # FEED_SQL already has a WHERE
+    feed = rows(con.execute(FEED_SQL.format(where=where, limit=int(limit)), [me_id] + list(args) + [me_id, me_id]))
     for f in feed:
         f["graph"] = json.loads(f["graph"]) if f["graph"] else None
         f["mine"] = f["member_id"] == me_id
@@ -146,6 +161,9 @@ MEDAL_IDS = ["first_lift", "five_sec", "ten_sec", "century", "road_warrior", "cr
              "weekly_champ", "challenge", "pit_crew", "founder", "champion"]
 GIVEN_MEDALS = ["challenge", "pit_crew", "founder", "champion", "weekly_champ"]
 REPEATABLE = {"weekly_champ", "challenge", "champion"}
+MEDAL_NAMES = {"first_lift": "First Lift", "five_sec": "Balance Master", "ten_sec": "10 Second Club", "century": "Century",
+               "road_warrior": "Road Warrior", "crown": "Crown Taker", "big_air": "Big Air", "weekly_champ": "Weekly Champion",
+               "challenge": "Challenge Finisher", "pit_crew": "Pit Crew", "founder": "Founder", "champion": "Event Champion"}
 TZ_OFFSET = int(os.environ.get("GARAGE_TZ_OFFSET", -6 * 3600))  # weeks run Monday-Sunday, Matt's time
 
 
@@ -246,6 +264,7 @@ def give_medal(con, mid, medal_id, detail="", period="", quiet=False, given_by=N
         LED_EVENTS["record"] = now()
         con.execute("INSERT INTO posts(member_id,kind,text,link,created) VALUES(?,?,?,?,?)",
                     (mid, "medal", medal_id, detail[:200], when or now()))
+        notify(con, mid, "medal", f"You earned the {MEDAL_NAMES[medal_id]} medal", "#ranks")
     return bool(cur.rowcount)
 
 
@@ -371,7 +390,7 @@ def make_ready_account(con, name, car):
 
 
 def unread_count(con, me_id):
-    return con.execute("SELECT COUNT(*) FROM messages WHERE to_id=? AND read_at IS NULL", (me_id,)).fetchone()[0]
+    return con.execute("SELECT COUNT(*) FROM messages WHERE to_id=? AND read_at IS NULL AND from_id NOT IN (" + HIDDEN + ")", (me_id,) * 3).fetchone()[0]
 
 
 def now():
@@ -442,9 +461,58 @@ def use_email_code(con, email, code, purpose, mid=None):
     return r["member_id"]
 
 
+_wake = threading.local()   # drivers to wake once this request is saved
+
+
+def notify(con, mid, kind, text, link="", actor=None, listed=True):
+    """Adds to a driver's bell list and wakes their phone. The same person doing the same thing twice counts once."""
+    if actor == mid:
+        return
+    if actor and con.execute("SELECT 1 FROM blocks WHERE (member_id=? AND blocked_id=?) OR (member_id=? AND blocked_id=?)",
+                             (mid, actor, actor, mid)).fetchone():
+        return
+    if kind == "like" and con.execute("SELECT 1 FROM notes WHERE member_id=? AND actor_id=? AND kind=? AND link=?",
+                                      (mid, actor, kind, link)).fetchone():
+        return
+    if listed:
+        con.execute("INSERT INTO notes(member_id,actor_id,kind,text,link,created) VALUES(?,?,?,?,?,?)",
+                    (mid, actor, kind, text[:200], link, now()))
+    _wake.who = getattr(_wake, "who", set()) | {mid}
+
+
+def wake_phones(con):
+    who, _wake.who = getattr(_wake, "who", set()), set()
+    for mid in who:
+        push.send([r[0] for r in con.execute("SELECT url FROM push_subs WHERE member_id=?", (mid,))], forget_phone)
+
+
+def forget_phone(url):
+    con = db()
+    try:
+        con.execute("DELETE FROM push_subs WHERE url=?", (url,))
+        con.commit()
+    finally:
+        con.close()
+
+
+def notes_unread(con, mid):
+    return con.execute("SELECT COUNT(*) FROM notes WHERE member_id=? AND seen=0", (mid,)).fetchone()[0]
+
+
+def live_kinds(con):
+    """Jumps stay hidden until a car has really sent one, so nobody sees a board they can't get on."""
+    jumps = con.execute("SELECT 1 FROM scores WHERE kind='jump' AND ext_id IS NOT NULL LIMIT 1").fetchone()
+    return {k: v for k, v in KINDS.items() if k != "jump" or jumps}
+
+
+def end_session(con, where, args):
+    con.execute(f"DELETE FROM push_subs WHERE session IN (SELECT hash FROM sessions WHERE {where})", args)
+    con.execute(f"DELETE FROM sessions WHERE {where}", args)
+
+
 def support_unread(con, me):
     if me["is_admin"]:
-        return con.execute("SELECT COUNT(*) FROM help WHERE staff_unread=1").fetchone()[0]
+        return con.execute("SELECT (SELECT COUNT(*) FROM help WHERE staff_unread=1) + (SELECT COUNT(*) FROM reports WHERE status='open')").fetchone()[0]
     return con.execute("SELECT COUNT(*) FROM help WHERE member_id=? AND user_unread=1", (me["id"],)).fetchone()[0]
 
 
@@ -474,8 +542,11 @@ def delete_member(con, mid):
     con.execute("DELETE FROM messages WHERE from_id=? OR to_id=?", (mid, mid))
     con.execute("DELETE FROM invites WHERE member_id=? OR used_by=?", (mid, mid))
     con.execute("DELETE FROM photos WHERE car_id IN (SELECT id FROM cars WHERE member_id=?)", (mid,))
-    for t in ("posts", "scores", "photos", "help", "medals", "sessions", "email_codes", "cars"):
+    for t in ("posts", "scores", "photos", "help", "medals", "sessions", "email_codes", "cars", "notes", "push_subs", "blocks", "reports"):
         con.execute(f"DELETE FROM {t} WHERE member_id=?", (mid,))
+    con.execute("DELETE FROM notes WHERE actor_id=?", (mid,))
+    con.execute("DELETE FROM blocks WHERE blocked_id=?", (mid,))
+    con.execute("DELETE FROM reports WHERE about_id=?", (mid,))
     con.execute("DELETE FROM members WHERE id=?", (mid,))
     return files
 
@@ -519,7 +590,7 @@ def setup():
                             ("scores", "ext_id", "TEXT"), ("scores", "synced", "INTEGER"),
                             ("members", "last_seen", "INTEGER"), ("members", "bio", "TEXT"),
                             ("members", "home", "TEXT"), ("cars", "info_synced", "INTEGER"),
-                            ("cars", "last_sync", "INTEGER"), ("members", "email", "TEXT"),
+                            ("cars", "last_sync", "INTEGER"), ("members", "email", "TEXT"), ("members", "photo_id", "INTEGER"),
                             ("help", "kind", "TEXT DEFAULT 'tuneup'"), ("help", "user_unread", "INTEGER DEFAULT 0"),
                             ("help", "staff_unread", "INTEGER DEFAULT 0")):
         cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
@@ -662,9 +733,11 @@ def housekeeping():
                 olds = sorted(f for f in os.listdir(BACKUP_DIR) if f.startswith("garage-"))
                 for f in olds[:-7]:
                     os.remove(os.path.join(BACKUP_DIR, f))
-            con.execute("DELETE FROM sessions WHERE last_used<?", (now() - SESSION_DAYS * 86400,))
+            end_session(con, "last_used<?", (now() - SESSION_DAYS * 86400,))
+            con.execute("DELETE FROM notes WHERE created<?", (now() - 60 * 86400,))
             con.execute("DELETE FROM email_codes WHERE created<?", (now() - CODE_MINUTES * 60,))
             con.commit()
+            wake_phones(con)
             second_backup(con)
             con.close()
         except Exception as e:  # never let cleanup kill the server
@@ -685,6 +758,7 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".json": "application/json", ".webmanifest": "application/manifest+json",
         ".jpg": "image/jpeg", ".ico": "image/x-icon"}
 
+PUSH_KEY = ""
 _static = {}   # path -> (changed time, tag, body, gzipped body)
 
 # ---- Matt's Pi files page (dashboard on :8765) through the Garage, admin sign-in only ----
@@ -947,13 +1021,15 @@ class Handler(BaseHTTPRequestHandler):
         path = u.path
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         try:
-            if path == FILES_PREFIX or path.startswith(FILES_PREFIX + "/"):
+            if PI_TOOLS and (path == FILES_PREFIX or path.startswith(FILES_PREFIX + "/")):
                 return self.pi_files(method)
             if path.startswith("/api/"):
                 con = db()
                 try:
-                    return self.api(method, path[4:], q, con)
+                    self.api(method, path[4:], q, con)
+                    return wake_phones(con)
                 finally:
+                    _wake.who = set()
                     con.close()
             if method != "GET":
                 raise ApiError(405, "No")
@@ -1103,7 +1179,8 @@ class Handler(BaseHTTPRequestHandler):
                 if when > now() - LOG_DAYS * 86400:
                     log_file = save_log(f"score-{car['id']}", log_text)
             prev = con.execute("SELECT MAX(value) FROM scores WHERE car_id=? AND kind=?", (car["id"], kind)).fetchone()[0]
-            top_before = con.execute("SELECT MAX(value) FROM scores WHERE kind=?", (kind,)).fetchone()[0]
+            top = con.execute("SELECT value, member_id FROM scores WHERE kind=? AND ext_id IS NOT NULL ORDER BY value DESC, created LIMIT 1", (kind,)).fetchone()
+            top_before = top["value"] if top else None
             cur = con.execute("INSERT INTO scores(car_id,member_id,kind,value,note,graph,log_file,log_name,created,ext_id,synced) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                               (car["id"], car["member_id"], kind, value, clean(b.get("note"), 200),
                                json.dumps(graph) if graph else None, log_file, ext, when, ext, now()))
@@ -1130,6 +1207,10 @@ class Handler(BaseHTTPRequestHandler):
                             (car["member_id"], car["id"], "score", cur.lastrowid, tag, when))
             if tag in ("TOP", "PB") and kind != "drive" and not b.get("quiet"):
                 LED_EVENTS["record"] = now()
+            if tag == "TOP" and not b.get("quiet") and top["member_id"] != car["member_id"]:
+                who = con.execute("SELECT name FROM members WHERE id=?", (car["member_id"],)).fetchone()["name"]
+                notify(con, top["member_id"], "record", f"{who} took 1st place from you: {KINDS[kind]['label'].lower()} {value:.1f} s",
+                       "#ranks/boards", car["member_id"])
             check_medals(con, car["member_id"], quiet=bool(b.get("quiet")))
             con.commit()
             return self.send_json({"ok": True, "id": cur.lastrowid, "personal_best": pb})
@@ -1146,7 +1227,7 @@ class Handler(BaseHTTPRequestHandler):
         me = self.me(con, required=(p != "/me"))
         if p == "/me":
             if not me:
-                return self.send_json({"signed_in": False, "kinds": KINDS, "email_on": mailer.enabled()})
+                return self.send_json({"signed_in": False, "kinds": live_kinds(con), "email_on": mailer.enabled()})
             cars = rows(con.execute("SELECT * FROM cars WHERE member_id=? ORDER BY id", (me["id"],)))
             for c in cars:
                 c.pop("upload_key", None)
@@ -1157,10 +1238,12 @@ class Handler(BaseHTTPRequestHandler):
             con.commit()
             return self.send_json({"signed_in": True, "id": me["id"], "name": me["name"],
                                    "is_admin": bool(me["is_admin"]), "founder_no": me["founder_no"],
-                                   "cars": cars, "kinds": KINDS, "synced": synced if since else [],
+                                   "cars": cars, "kinds": live_kinds(con), "synced": synced if since else [],
                                    "bio": me.get("bio") or "", "home": me.get("home") or "",
                                    "unread": unread_count(con, me["id"]), "support": support_unread(con, me),
                                    "email": me.get("email") or "", "email_on": mailer.enabled(), "public_url": PUBLIC_URL,
+                                   "notes": notes_unread(con, me["id"]), "push_key": PUSH_KEY,
+                                   "faces": {r[0]: r[1] for r in con.execute("SELECT id, photo_id FROM members WHERE photo_id IS NOT NULL")},
                                    "new_medals": rows(con.execute(
                                        "SELECT medal_id, detail, earned FROM medals WHERE member_id=? AND earned>=? ORDER BY earned",
                                        (me["id"], since))) if since else []})
@@ -1176,7 +1259,72 @@ class Handler(BaseHTTPRequestHandler):
                                    "is_me": mid == me["id"]})
 
         if p == "/unread":
-            return self.send_json({"unread": unread_count(con, me["id"]), "support": support_unread(con, me)})
+            return self.send_json({"unread": unread_count(con, me["id"]), "support": support_unread(con, me),
+                                   "notes": notes_unread(con, me["id"])})
+
+        # --- the bell: what happened while you were away ---
+        if p == "/notes" and method == "GET":
+            out = rows(con.execute("""SELECT n.id,n.kind,n.text,n.link,n.created,n.seen,n.actor_id,m.name actor FROM notes n
+                LEFT JOIN members m ON m.id=n.actor_id WHERE n.member_id=? ORDER BY n.id DESC LIMIT 50""", (me["id"],)))
+            con.execute("UPDATE notes SET seen=1 WHERE member_id=? AND seen=0", (me["id"],))
+            con.commit()
+            return self.send_json({"notes": out})
+
+        if p == "/push" and method == "POST":
+            url = clean(self.json_body().get("url"), 1000)
+            if not PUSH_KEY or not push.allowed(url):
+                raise ApiError(400, "Notifications don't work in this browser.")
+            con.execute("INSERT OR REPLACE INTO push_subs(url,member_id,session,created) VALUES(?,?,?,?)",
+                        (url, me["id"], sha(self.cookie_token()), now()))
+            con.execute("DELETE FROM push_subs WHERE member_id=? AND url NOT IN (SELECT url FROM push_subs WHERE member_id=? ORDER BY created DESC LIMIT 10)",
+                        (me["id"], me["id"]))
+            con.commit()
+            return self.send_json({"ok": True})
+
+        if p == "/push" and method == "DELETE":
+            con.execute("DELETE FROM push_subs WHERE url=? AND member_id=?", (clean(self.json_body().get("url"), 1000), me["id"]))
+            con.commit()
+            return self.send_json({"ok": True})
+
+        if p == "/push-text" and method == "GET":   # a woken phone asks what to show
+            n = con.execute("SELECT text, link, created FROM notes WHERE member_id=? AND seen=0 ORDER BY id DESC LIMIT 1", (me["id"],)).fetchone()
+            m = con.execute("""SELECT m.name, x.from_id, x.created FROM messages x JOIN members m ON m.id=x.from_id
+                WHERE x.to_id=? AND x.read_at IS NULL ORDER BY x.id DESC LIMIT 1""", (me["id"],)).fetchone()
+            if m and (not n or m["created"] >= n["created"]):
+                return self.send_json({"text": f"New message from {m['name']}", "link": f"#chat/{m['from_id']}"})
+            return self.send_json({"text": n["text"], "link": n["link"]} if n else {"text": "Something new in the Garage", "link": "#feed"})
+
+        # --- report and block ---
+        if p == "/report" and method == "POST":
+            b = self.json_body()
+            kind, tid = b.get("kind"), int(b.get("id") or 0)
+            look = {"post": "SELECT member_id, text FROM posts WHERE id=?", "comment": "SELECT member_id, text FROM comments WHERE id=?",
+                    "member": "SELECT id AS member_id, COALESCE(bio,'') AS text FROM members WHERE id=?"}.get(kind)
+            x = con.execute(look, (tid,)).fetchone() if look else None
+            if not x:
+                raise ApiError(404, "That's already gone.")
+            if limited("report", me["id"], 20, 86400):
+                raise ApiError(429, "That's a lot of reports today. Send Support a message instead.")
+            reason = clean(b.get("reason"), 300)
+            con.execute("INSERT INTO reports(member_id,about_id,kind,target_id,reason,quote,created) VALUES(?,?,?,?,?,?,?)",
+                        (me["id"], x["member_id"], kind, tid, reason, x["text"][:300], now()))
+            con.commit()
+            mailer.send(SUPPORT_EMAIL, "Garage report", f"{me['name']} reported a {kind}: {reason or 'no reason given'}\n\nSee your Me tab: {PUBLIC_URL}/#me\n")
+            return self.send_json({"ok": True})
+
+        m = re.fullmatch(r"/block/(\d+)", p)
+        if m and method in ("POST", "DELETE"):
+            other = con.execute("SELECT id, is_admin FROM members WHERE id=?", (int(m.group(1)),)).fetchone()
+            if not other or other["id"] == me["id"]:
+                raise ApiError(404, "No such driver")
+            if other["is_admin"] and method == "POST":
+                raise ApiError(400, "You can't block the Pit Brain team.")
+            if method == "POST":
+                con.execute("INSERT OR IGNORE INTO blocks VALUES(?,?)", (me["id"], other["id"]))
+            else:
+                con.execute("DELETE FROM blocks WHERE member_id=? AND blocked_id=?", (me["id"], other["id"]))
+            con.commit()
+            return self.send_json({"ok": True})
 
         # --- the email on an account (proved with a code before it counts) ---
         if p == "/email/start" and method == "POST":
@@ -1241,7 +1389,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"members": rows(con.execute(
                 """SELECT m.id, m.name, m.founder_no, m.home,
                           (SELECT COUNT(*) FROM cars c WHERE c.member_id=m.id) n_cars
-                   FROM members m ORDER BY m.name COLLATE NOCASE"""))})
+                   FROM members m WHERE m.id NOT IN (""" + HIDDEN + """) ORDER BY m.name COLLATE NOCASE""", (me["id"], me["id"])))})
 
         m = re.fullmatch(r"/members/(\d+)", p)
         if m and method == "GET":
@@ -1271,6 +1419,7 @@ class Handler(BaseHTTPRequestHandler):
             out["online"] = bool(mem["last_seen"] and mem["last_seen"] > now() - 600)
             out.pop("last_seen")
             out["medals"] = rows(con.execute("SELECT medal_id, detail, earned FROM medals WHERE member_id=? ORDER BY earned DESC", (mid,)))
+            out["blocked"] = bool(con.execute("SELECT 1 FROM blocks WHERE member_id=? AND blocked_id=?", (me["id"], mid)).fetchone())
             return self.send_json({"member": out, "cars": cars, "totals": dict(tot, firsts=firsts),
                                    "posts": feed_rows(con, me["id"], "WHERE p.member_id=?", [mid], 15),
                                    "is_me": mid == me["id"]})
@@ -1283,7 +1432,7 @@ class Handler(BaseHTTPRequestHandler):
                    FROM (SELECT CASE WHEN from_id=? THEN to_id ELSE from_id END other, MAX(id) last_id
                          FROM messages WHERE from_id=? OR to_id=? GROUP BY other) t
                    JOIN messages x ON x.id=t.last_id JOIN members o ON o.id=t.other
-                   ORDER BY x.id DESC""", (me["id"],) * 4))
+                   WHERE o.id NOT IN (""" + HIDDEN + """) ORDER BY x.id DESC""", (me["id"],) * 6))
             return self.send_json({"conversations": convs, "me": me["id"]})
 
         m = re.fullmatch(r"/messages/(\d+)", p)
@@ -1298,8 +1447,13 @@ class Handler(BaseHTTPRequestHandler):
                 text = clean(self.json_body().get("text"), MAX_MESSAGE)
                 if not text:
                     raise ApiError(400, "Type a message first.")
+                if con.execute("SELECT 1 WHERE ? IN (" + HIDDEN + ")", (oid, me["id"], me["id"])).fetchone():
+                    raise ApiError(403, "You can't message this driver.")
+                if limited("message", me["id"], 60, 600):
+                    raise ApiError(429, "Slow down a little and try again soon.")
                 cur = con.execute("INSERT INTO messages(from_id,to_id,text,created) VALUES(?,?,?,?)",
                                   (me["id"], oid, text, now()))
+                notify(con, oid, "message", "", actor=me["id"], listed=False)
                 con.commit()
                 return self.send_json({"ok": True, "id": cur.lastrowid})
             if method == "GET":
@@ -1335,10 +1489,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if p == "/signout" and method == "POST":
             if self.json_body().get("everywhere"):
-                con.execute("DELETE FROM sessions WHERE member_id=?", (me["id"],))
+                end_session(con, "member_id=?", (me["id"],))
                 con.execute("DELETE FROM invites WHERE member_id=? AND used_by IS NULL", (me["id"],))
             else:
-                con.execute("DELETE FROM sessions WHERE hash=?", (sha(self.cookie_token()),))
+                end_session(con, "hash=?", (sha(self.cookie_token()),))
             con.commit()
             return self.send_json({"ok": True}, 200, {"Set-Cookie": "garage=; Path=/; Max-Age=0"})
 
@@ -1413,7 +1567,8 @@ class Handler(BaseHTTPRequestHandler):
         # --- photos (raw JPEG body, already shrunk by the phone) ---
         if p == "/photos" and method == "POST":
             self.need_space()
-            car = self.own_car(con, me, int(q.get("car_id", 0)))
+            face = q.get("profile") == "1"
+            car = {"id": None} if face else self.own_car(con, me, int(q.get("car_id", 0)))
             data = self.body()
             if len(data) > MAX_PHOTO:
                 raise ApiError(413, "Photo too big (the app should shrink it, try again).")
@@ -1422,12 +1577,18 @@ class Handler(BaseHTTPRequestHandler):
             n = con.execute("SELECT COUNT(*) FROM photos WHERE car_id=?", (car["id"],)).fetchone()[0]
             if n >= PHOTOS_PER_CAR:
                 raise ApiError(400, f"This car already has {PHOTOS_PER_CAR} photos. Delete one first.")
-            fname = f"{car['id']}-{now()}-{secrets.token_hex(4)}.jpg"
+            fname = f"{'face' if face else car['id']}-{now()}-{secrets.token_hex(4)}.jpg"
             with open(os.path.join(PHOTO_DIR, fname), "wb") as f:
                 f.write(data)
             cur = con.execute("INSERT INTO photos(member_id,car_id,file,bytes,created) VALUES(?,?,?,?,?)",
                               (me["id"], car["id"], fname, len(data), now()))
-            if q.get("cover") == "1" or not car["photo_id"]:
+            if face:
+                old = con.execute("SELECT id, file FROM photos WHERE id=?", (me["photo_id"],)).fetchone()
+                con.execute("UPDATE members SET photo_id=? WHERE id=?", (cur.lastrowid, me["id"]))
+                if old:
+                    con.execute("DELETE FROM photos WHERE id=?", (old["id"],))
+                    remove_file(PHOTO_DIR, old["file"])
+            elif q.get("cover") == "1" or not car["photo_id"]:
                 con.execute("UPDATE cars SET photo_id=? WHERE id=?", (cur.lastrowid, car["id"]))
             con.commit()
             return self.send_json({"ok": True, "id": cur.lastrowid})
@@ -1445,12 +1606,21 @@ class Handler(BaseHTTPRequestHandler):
                 pass
             con.execute("DELETE FROM photos WHERE id=?", (ph["id"],))
             con.execute("UPDATE cars SET photo_id=NULL WHERE photo_id=?", (ph["id"],))
+            con.execute("UPDATE members SET photo_id=NULL WHERE photo_id=?", (ph["id"],))
             con.execute("UPDATE posts SET photo_id=NULL WHERE photo_id=?", (ph["id"],))
             con.commit()
             return self.send_json({"ok": True})
 
         # --- scores ---
         m = re.fullmatch(r"/scores/(\d+)", p)
+        if m and method == "GET":
+            r = con.execute("""SELECT s.id,s.kind,s.value,s.note,s.graph,s.created,s.car_id,c.name car,m.name driver,m.id member_id,
+                (SELECT COUNT(*)+1 FROM scores o WHERE o.car_id=s.car_id AND o.kind=s.kind AND o.value>s.value) car_rank,
+                (SELECT COUNT(*) FROM scores o WHERE o.car_id=s.car_id AND o.kind=s.kind) car_runs
+                FROM scores s JOIN cars c ON c.id=s.car_id JOIN members m ON m.id=s.member_id WHERE s.id=?""", (int(m.group(1)),)).fetchone()
+            if not r:
+                raise ApiError(404, "That run is gone.")
+            return self.send_json(dict(r, graph=json.loads(r["graph"]) if r["graph"] else None))
         if m and method == "DELETE":
             s = con.execute("SELECT * FROM scores WHERE id=?", (int(m.group(1)),)).fetchone()
             if not s:
@@ -1510,12 +1680,19 @@ class Handler(BaseHTTPRequestHandler):
                 where = "WHERE p.kind IN ('score','medal')"
             elif flt == "builds":
                 where = "WHERE p.kind='build'"
-            before = int(q.get("before") or 0)
-            if before:
-                where += (" AND" if where else "WHERE") + " p.id<?"
-                args.append(before)
-            feed = feed_rows(con, me["id"], where, args)
-            return self.send_json({"posts": feed, "now": now()})
+            last = re.fullmatch(r"(\d+)-(\d+)", q.get("before", ""))   # the last post already shown: time-id
+            if last:
+                where += (" AND" if where else "WHERE") + " (p.created<? OR (p.created=? AND p.id<?))"
+                args += [int(last.group(1)), int(last.group(1)), int(last.group(2))]
+            feed = feed_rows(con, me["id"], where, args, 31)
+            return self.send_json({"posts": feed[:30], "more": len(feed) > 30, "now": now()})
+
+        m = re.fullmatch(r"/posts/(\d+)", p)
+        if m and method == "GET":
+            one = feed_rows(con, me["id"], "WHERE p.id=?", [int(m.group(1))], 1)
+            if not one:
+                raise ApiError(404, "That post is gone.")
+            return self.send_json({"post": one[0]})
 
         if p == "/posts" and method == "POST":
             b = self.json_body()
@@ -1550,16 +1727,22 @@ class Handler(BaseHTTPRequestHandler):
                     con.execute("DELETE FROM likes WHERE post_id=? AND member_id=?", (pid, me["id"]))
                 else:
                     con.execute("INSERT INTO likes VALUES(?,?)", (pid, me["id"]))
+                    notify(con, post["member_id"], "like", f"{me['name']} liked your {'medal' if post['kind'] == 'medal' else 'run' if post['kind'] == 'score' else 'post'}", f"#post/{pid}", me["id"])
                 con.commit()
                 return self.send_json({"ok": True})
             if sub == "/comments" and method == "GET":
                 return self.send_json({"comments": rows(con.execute(
-                    "SELECT x.id,x.text,x.created,x.member_id,m.name driver FROM comments x JOIN members m ON m.id=x.member_id WHERE post_id=? ORDER BY x.id", (pid,)))})
+                    "SELECT x.id,x.text,x.created,x.member_id,m.name driver FROM comments x JOIN members m ON m.id=x.member_id WHERE post_id=? AND x.member_id NOT IN (" + HIDDEN + ") ORDER BY x.id",
+                    (pid, me["id"], me["id"])))})
             if sub == "/comments" and method == "POST":
                 text = clean(self.json_body().get("text"), 300)
                 if not text:
                     raise ApiError(400, "Empty comment")
                 con.execute("INSERT INTO comments(post_id,member_id,text,created) VALUES(?,?,?,?)", (pid, me["id"], text, now()))
+                notify(con, post["member_id"], "comment", f"{me['name']} commented: {text}", f"#post/{pid}", me["id"])
+                for (mid,) in con.execute("SELECT DISTINCT member_id FROM comments WHERE post_id=? AND member_id NOT IN (?,?)",
+                                          (pid, me["id"], post["member_id"])).fetchall():
+                    notify(con, mid, "comment", f"{me['name']} also commented: {text}", f"#post/{pid}", me["id"])
                 con.commit()
                 return self.send_json({"ok": True})
             if sub is None and method == "DELETE":
@@ -1570,6 +1753,17 @@ class Handler(BaseHTTPRequestHandler):
                 con.execute("DELETE FROM posts WHERE id=?", (pid,))
                 con.commit()
                 return self.send_json({"ok": True})
+
+        m = re.fullmatch(r"/comments/(\d+)", p)
+        if m and method == "DELETE":
+            x = con.execute("SELECT x.member_id, p.member_id owner FROM comments x JOIN posts p ON p.id=x.post_id WHERE x.id=?", (int(m.group(1)),)).fetchone()
+            if not x:
+                raise ApiError(404, "That comment is gone.")
+            if me["id"] not in (x["member_id"], x["owner"]) and not me["is_admin"]:
+                raise ApiError(403, "Not your comment")
+            con.execute("DELETE FROM comments WHERE id=?", (int(m.group(1)),))
+            con.commit()
+            return self.send_json({"ok": True})
 
         # --- help requests ("Send my log for help") ---
         if p == "/help" and method == "GET":
@@ -1622,6 +1816,8 @@ class Handler(BaseHTTPRequestHandler):
             con.execute("INSERT INTO help_messages(help_id,staff,text,created) VALUES(?,?,?,?)", (x["id"], int(staff), text, now()))
             con.execute("UPDATE help SET status=?, user_unread=?, staff_unread=? WHERE id=?",
                         ("answered" if staff else "open", int(staff), int(not staff), x["id"]))
+            if staff:
+                notify(con, x["member_id"], "support", f"Pit Brain Support: {text}", "#me")
             con.commit()
             if staff:
                 mailer.send(x["email"], "Pit Brain Support answered you", f"{text}\n\nReply in the Garage: {PUBLIC_URL}/#me\n")
@@ -1639,13 +1835,21 @@ class Handler(BaseHTTPRequestHandler):
                     "invites": rows(con.execute("SELECT code,name,is_admin,created FROM invites WHERE used_by IS NULL AND member_id IS NULL ORDER BY created DESC")),
                     "help": with_messages(con, rows(con.execute("""SELECT h.*, m.name driver, c.name car FROM help h
                         JOIN members m ON m.id=h.member_id LEFT JOIN cars c ON c.id=h.car_id ORDER BY h.id DESC LIMIT 50"""))),
+                    "reports": rows(con.execute("""SELECT r.*, m.name driver, a.name about FROM reports r JOIN members m ON m.id=r.member_id
+                        LEFT JOIN members a ON a.id=r.about_id WHERE r.status='open' ORDER BY r.id DESC LIMIT 50""")),
+                    "pi_tools": PI_TOOLS,
                     "backup2": json.loads((con.execute("SELECT value FROM settings WHERE key='backup2'").fetchone() or ["null"])[0]),
                     "mail": {"on": mailer.enabled(), "alerts": bool(SUPPORT_EMAIL)},
                     "disk": {"free": disk_free(), "photos": folder_bytes(PHOTO_DIR),
                              "logs": folder_bytes(LOG_DIR), "db": os.path.getsize(DB_PATH),
                              "backups": folder_bytes(BACKUP_DIR), "data_dir": DATA},
-                    "leds": led_settings(con) if _active("pit-leds") in ("active", "activating") else None,
+                    "leds": led_settings(con) if PI_TOOLS and _active("pit-leds") in ("active", "activating") else None,
                 })
+            m = re.fullmatch(r"/admin/reports/(\d+)/done", p)
+            if m and method == "POST":
+                con.execute("UPDATE reports SET status='done' WHERE id=?", (int(m.group(1)),))
+                con.commit()
+                return self.send_json({"ok": True})
             if p == "/admin/leds" and method == "POST":
                 b = self.json_body()
                 cur = led_settings(con)
@@ -1667,7 +1871,7 @@ class Handler(BaseHTTPRequestHandler):
                 con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('leds',?)", (json.dumps(cur),))
                 con.commit()
                 return self.send_json({"ok": True, "leds": cur})
-            if p == "/admin/pi" and method == "GET":
+            if PI_TOOLS and p == "/admin/pi" and method == "GET":
                 return self.send_json(pi_info())
             if p == "/admin/leds/test" and method == "POST":
                 LED_EVENTS["test"] = now()
@@ -1767,6 +1971,8 @@ def main():
         print("GARAGE_DATA must be inside the required drive - not starting.", flush=True)
         sys.exit(1)
     setup()
+    global PUSH_KEY
+    PUSH_KEY = push.setup(DATA)
     threading.Thread(target=housekeeping, daemon=True).start()
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     print(f"Pit Brain Garage on port {PORT}, data in {DATA}", flush=True)

@@ -4,7 +4,8 @@ A small phone web app for testers (Matt, Jacob, Dan) that runs on a Raspberry Pi
 and keeps everything on the Pi's USB drive. No cloud, no monthly cost.
 
 - `server.py`: the whole server. Python 3 standard library only, nothing to install.
-- `mailer.py`, `backup.py`: emails and the second backup.
+- `mailer.py`, `backup.py`, `push.py`: emails, the second backup, phone notifications (needs `openssl` and an https address).
+- `demo_data.py`: fills an EMPTY folder with made-up drivers for a test copy.
 - `static/`: the phone page (feed, my car, leaderboards, me), icons and app manifest.
 - `install.sh`: for Matt's Pi "networkpi". `./install.sh check` only looks; `./install.sh install`
   installs. No sudo. Data goes in ONE folder on the Media drive (`/srv/storage/media/PitBrainGarage`,
@@ -31,6 +32,7 @@ and keeps everything on the Pi's USB drive. No cloud, no monthly cost.
 | `GARAGE_PUBLIC_URL` | The address cars and emails use, e.g. `https://garage.example.com` |
 | `GARAGE_SMTP_HOST`, `_PORT`, `_USER`, `GARAGE_SMTP_PASS_FILE`, `GARAGE_MAIL_FROM` | Email. The password lives in its own file. Without these, email sign-in is hidden |
 | `GARAGE_SUPPORT_EMAIL` | Gets an alert for each support request |
+| `GARAGE_PI_TOOLS=off` | Hides the Pi health card and files page (use this anywhere but Matt's Pi) |
 | `GARAGE_BACKUP2` | An existing folder on ANOTHER drive: daily copy of the database and photos |
 
 ## Second backup

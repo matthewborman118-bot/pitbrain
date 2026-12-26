@@ -182,6 +182,18 @@ nav.tabs .pill{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;hei
 .chatbar textarea{flex:1;min-width:0;min-height:44px;max-height:140px;border-radius:22px;border:1px solid var(--line);background:#0a0e0c;padding:11px 16px;font-size:16px;resize:none;line-height:1.3}
 .sendbtn{width:44px;height:44px;border-radius:50%;border:0;background:var(--accent);color:#1a0f08;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
 .sendbtn:disabled{opacity:.4}
+.bell{position:relative;width:44px;height:40px;display:flex;align-items:center;justify-content:center;color:var(--soft)}
+.pill{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--danger);color:#1a0505;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center}
+.bell .pill{position:absolute;top:0;right:2px;box-shadow:0 0 0 2px var(--bg)}
+.viewer{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.95);display:flex;align-items:center;justify-content:center;animation:fade .15s}
+.viewer img{max-width:100%;max-height:100%;object-fit:contain}
+.viewer button{position:absolute;right:12px;top:calc(12px + env(safe-area-inset-top));width:44px;height:44px;border-radius:50%;border:0;background:rgba(40,49,44,.9);color:#fff;font-size:20px}
+.steps{display:flex;flex-direction:column}
+.steps button{display:flex;align-items:center;gap:12px;background:none;border:0;border-top:1px solid var(--line);padding:12px 0;text-align:left;width:100%}
+.steps .tick{width:26px;height:26px;border-radius:50%;border:2px solid var(--card3);display:flex;align-items:center;justify-content:center;flex:0 0 auto;color:#0d110f}
+.steps .done .tick{background:var(--good);border-color:var(--good)}
+.steps .done .name{color:var(--muted);text-decoration:line-through;font-weight:500}
+button.plain{background:none;border:0;padding:0;width:100%;display:flex;align-items:center;gap:12px;text-align:left}
 /* medals */
 .medalgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:8px}
 .medal{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px 4px 12px;display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--text);text-align:center;min-width:0}
@@ -211,7 +223,7 @@ nav.tabs .pill{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;hei
 <script>
 "use strict";
 const $app = document.getElementById("app");
-let ME = null, KINDS = {}, UNREAD = 0, SUPPORT = 0, EMAIL_ON = false;
+let ME = null, KINDS = {}, UNREAD = 0, SUPPORT = 0, NOTES = 0, EMAIL_ON = false, FACES = {};
 const COLORS = ["#2f8a55","#b4532a","#3a6bb8","#8b46a0","#a08a28","#2a8a8b","#b53a5c"];
 
 // ---------- tiny helpers ----------
@@ -245,6 +257,7 @@ const ICON = {
   shield: I('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>', 22),
   photo: I('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/>'),
   play: '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#ff8a4c"/></svg>',
+  bell: I('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>'),
   back: I('<path d="M15 5l-7 7 7 7"/>', 22, 2.4),
   send: I('<path d="M5 12h13M13 6l6 6-6 6"/>', 20, 2.6),
   trophy: I('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/>', 20),
@@ -299,6 +312,7 @@ function fmt(kind, v) {
 }
 const founder = (n) => n ? h("span", { class: "badge founder" }, "Founder #" + String(n).padStart(3, "0")) : null;
 function avatar(name, id, size) {
+  if (FACES[id]) return h("img", { class: "avatar" + (size ? " " + size : ""), src: "/photos/" + FACES[id] + ".jpg", alt: "", style: "object-fit:cover" });
   return h("div", { class: "avatar" + (size ? " " + size : ""), style: "background:" + COLORS[(id || 0) % COLORS.length] }, (name || "?").trim()[0]?.toUpperCase() || "?");
 }
 const userLink = (id, ...kids) => h("a", { href: "#user/" + id, class: "who" }, ...kids);
@@ -341,11 +355,11 @@ function carSelect(selected) {
 }
 const skel = (n = 2, hgt = 150) => h("div", {}, ...Array.from({ length: n }, () => h("div", { class: "skel", style: "height:" + hgt + "px" })));
 const empty = (icon, text, action) => h("div", { class: "empty" }, h("div", { class: "ico" }, svg(icon)), h("div", {}, text), action || null);
-async function shrinkPhoto(file) {
+async function shrinkPhoto(file, biggest = 1280) {
   const img = await new Promise((res, rej) => {
     const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error("Couldn't read that photo.")); i.src = URL.createObjectURL(file);
   });
-  let max = 1280, q = 0.82, blob;
+  let max = biggest, q = 0.82, blob;
   for (let tries = 0; tries < 6; tries++) {
     const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement("canvas");
@@ -373,7 +387,9 @@ function shell(active, opts, ...content) {
   document.body.classList.toggle("chatting", !!opts.chat);
   const left = opts.back ? h("button", { class: "backbtn", onclick: () => history.length > 1 ? history.back() : (location.hash = opts.back) }, svg(ICON.back), opts.title || "Back")
     : h("a", { class: "brand", href: "#feed" }, svg(ICON.logo), h("div", {}, "PIT BRAIN ", h("span", {}, "GARAGE")));
-  const right = opts.right !== undefined ? opts.right : h("a", { href: "#user/" + ME.id, "aria-label": "My profile" }, avatar(ME.name, ME.id, "sm"));
+  const right = opts.right !== undefined ? opts.right : h("div", { class: "row", style: "gap:6px" },
+    h("a", { class: "bell", href: "#notes", "aria-label": "Notifications" }, svg(ICON.bell), h("span", { class: "pill" + (NOTES ? "" : " hide"), id: "notesPill" }, NOTES > 9 ? "9+" : String(NOTES))),
+    h("a", { href: "#user/" + ME.id, "aria-label": "My profile" }, avatar(ME.name, ME.id, "sm")));
   $app.replaceChildren(
     h("header", { class: "top" }, h("div", { class: "wrap" }, left, right)),
     h("main", { class: "wrap" }, ...content),
@@ -385,6 +401,11 @@ function setUnread(n) {
   const p = document.getElementById("unreadPill");
   if (p) { p.textContent = n > 9 ? "9+" : String(n); p.classList.toggle("hide", !n); }
 }
+function setNotes(n) {
+  NOTES = n;
+  const p = document.getElementById("notesPill");
+  if (p) { p.textContent = n > 9 ? "9+" : String(n); p.classList.toggle("hide", !n); }
+}
 function setSupport(n) {
   SUPPORT = n;
   const p = document.getElementById("supportPill");
@@ -392,7 +413,7 @@ function setSupport(n) {
 }
 async function pollUnread() {
   if (!ME || document.hidden) return;
-  try { const d = await api("/unread"); setUnread(d.unread); setSupport(d.support || 0); } catch (e) {}
+  try { const d = await api("/unread"); setUnread(d.unread); setSupport(d.support || 0); setNotes(d.notes || 0); } catch (e) {}
 }
 
 // ---------- sign in ----------
@@ -459,6 +480,110 @@ const emailNudge = () => EMAIL_ON && !ME.email ? h("div", { class: "note warm" }
   h("div", { class: "grow" }, h("b", { style: "color:var(--text)" }, "Don't lose your account"), h("div", {}, "Add your email so you can get back in if you lose this phone."),
     h("button", { class: "btn sm mt", onclick: emailSheet }, "Add my email"))) : null;
 
+// ---------- first steps ----------
+const isIphone = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const isInstalled = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const canPush = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window && !!ME.push_key;
+const store = { get: (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+function welcomeCard() {
+  const key = "steps-hidden-" + ME.id, car = ME.cars[0], open = ME.cars.find(c => !c.last_sync && !c.info_synced);
+  const steps = [
+    ["Add your car", !!car, () => { location.hash = "#car"; }],
+    ["Connect it, so runs show up by themselves", !!car && ME.cars.some(c => c.last_sync || c.info_synced), () => car ? connectCar(open || car) : (location.hash = "#car")],
+    ["Give it a photo", ME.cars.some(c => c.photo_id), () => { location.hash = "#car" + (car ? "/" + car.id : ""); }],
+  ];
+  if (EMAIL_ON) steps.push(["Add your email, so you can always get back in", !!ME.email, emailSheet]);
+  const left = steps.filter(x => !x[1]).length;
+  if (!left || store.get(key)) return emailNudge();
+  const card = h("section", { class: "card", style: "gap:4px" },
+    h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "name", style: "font-size:17px" }, left === steps.length ? "Welcome, " + ME.name + "!" : "Almost set up"),
+      h("div", { class: "sub" }, (steps.length - left) + " of " + steps.length + " done")),
+      h("button", { class: "small", style: "background:none;border:0;padding:10px 0 10px 10px", onclick: () => { store.set(key, "1"); card.remove(); } }, "Hide")),
+    h("div", { class: "steps", style: "margin-top:8px" }, ...steps.map(([t, done, go]) => h("button", { class: done ? "done" : "", disabled: done, onclick: go },
+      h("span", { class: "tick" }, done ? svg(I('<path d="M5 12l5 5 9-10"/>', 16, 3.4)) : null), h("span", { class: "name grow" }, t), done ? null : svg(I('<path d="M9 5l7 7-7 7"/>', 16))))));
+  return card;
+}
+
+// ---------- notifications ----------
+const NOTE_ICON = { like: ICON.heartOn, comment: ICON.chat, record: ICON.trophy, medal: ICON.trophy, support: ICON.shield };
+async function viewNotes() {
+  const box = h("div", {}, skel(4, 64));
+  shell("", { back: "#feed" }, h("h2", { style: "margin:2px 0 14px" }, "Notifications"), h("div", { id: "pushBox" }, await pushCard(true)), box);
+  try {
+    const d = await api("/notes");
+    setNotes(0);
+    if (!d.notes.length) { box.replaceChildren(empty(ICON.bell, "Nothing yet. Likes, comments, medals and beaten records show up here.")); return; }
+    box.replaceChildren(...d.notes.map(n => h("a", { class: "conv" + (n.seen ? "" : " unread"), href: n.link || "#feed" },
+      n.actor_id ? avatar(n.actor, n.actor_id) : h("span", { class: "avatar", style: "background:var(--card2);color:var(--gold)" }, svg(NOTE_ICON[n.kind] || ICON.bell)),
+      h("div", { class: "grow" }, h("div", { style: "font-size:14px;overflow-wrap:anywhere" }, n.text), h("div", { class: "small" }, updated(n.created))))));
+  } catch (e) { box.replaceChildren(empty(ICON.bell, e.message)); }
+}
+async function pushSub() {
+  if (!canPush()) return null;
+  const reg = await navigator.serviceWorker.getRegistration();
+  return reg ? reg.pushManager.getSubscription() : null;
+}
+// The on/off switch for this phone. hideWhenOn: the bell page only offers it until it's on.
+async function pushCard(hideWhenOn) {
+  let sub = null;
+  try { sub = await pushSub(); } catch (e) {}
+  const on = !!sub && Notification.permission === "granted";
+  if (on && hideWhenOn) return null;
+  const say = (text, btn) => h("section", { class: "card" }, h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "name" }, "Notifications on this phone"), h("div", { class: "sub" }, text)), btn));
+  const redraw = async () => { if (location.hash === "#notes") return viewNotes(); viewMe(); };
+  if (!canPush()) return isIphone && !isInstalled() && ME.push_key ? say("On iPhone, put the Garage on your home screen first. In Safari tap Share, then Add to Home Screen, and open it from there.")
+    : hideWhenOn ? null : say("This browser can't show them.");
+  if (Notification.permission === "denied") return say("They're blocked. Turn them on for the Garage in your phone's settings.");
+  if (on) return say("On. Messages, likes, comments, records and medals.", h("button", { class: "btn sm ghost", onclick: async () => {
+    try { await api("/push", { method: "DELETE", json: { url: sub.endpoint } }); await sub.unsubscribe(); toast("Turned off"); redraw(); } catch (e) { toast(e.message); }
+  } }, "Turn off"));
+  return say("Know when someone messages you or beats your record.", h("button", { class: "btn sm", onclick: async (ev) => {
+    ev.target.disabled = true;
+    try {
+      if (await Notification.requestPermission() !== "granted") throw new Error("Notifications are still off.");
+      const reg = await navigator.serviceWorker.ready;
+      const raw = atob(ME.push_key.replace(/-/g, "+").replace(/_/g, "/"));
+      const s2 = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, c => c.charCodeAt(0)) });
+      await api("/push", { method: "POST", json: { url: s2.endpoint } });
+      toast("Notifications are on"); redraw();
+    } catch (e) { toast(e.message || "That didn't work."); ev.target.disabled = false; }
+  } }, "Turn on"));
+}
+
+// ---------- photos full size, report, block ----------
+function viewPhoto(src, alt) {
+  const close = () => { el.remove(); document.removeEventListener("keydown", key); };
+  const key = (e) => { if (e.key === "Escape") close(); };
+  const el = h("div", { class: "viewer", role: "dialog", "aria-label": alt || "Photo", onclick: close }, h("img", { src, alt: alt || "" }), h("button", { "aria-label": "Close" }, "✕"));
+  document.addEventListener("keydown", key);
+  document.body.append(el);
+}
+function reportSheet(kind, id, what) {
+  sheet("Report " + what, (box, close) => {
+    const send = (reason) => async (e) => {
+      e.target.disabled = true;
+      try { await api("/report", { method: "POST", json: { kind, id, reason } }); close(); toast("Thanks. We'll take a look."); } catch (x) { toast(x.message); e.target.disabled = false; }
+    };
+    box.append(h("div", { class: "sub", style: "margin:-6px 0 14px" }, "Only Pit Brain sees this. What's wrong?"),
+      ...["Rude or hurtful", "Spam or a scam", "Not okay for kids", "Something else"].map(r => h("button", { class: "btn wide ghost", style: "margin-bottom:8px", onclick: send(r) }, r)));
+  });
+}
+async function blockDriver(id, name, blocked) {
+  if (!blocked && !(await ask("Block " + name + "?", "Block", "You won't see each other's posts or comments, and neither of you can message the other. They aren't told."))) return;
+  try { await api("/block/" + id, { method: blocked ? "DELETE" : "POST" }); toast(blocked ? "Unblocked" : "Blocked"); route(); } catch (e) { toast(e.message); }
+}
+// The ••• menu on a post: remove your own, report or block someone else's.
+function moreMenu(p, remove) {
+  return h("button", { class: "right", "aria-label": "More", onclick: () => {
+    if (p.mine) return remove();
+    sheet("", (box, close) => box.append(...[
+      h("button", { class: "btn wide ghost", onclick: () => { close(); reportSheet("post", p.id, "this post"); } }, "Report this post"),
+      h("button", { class: "btn wide ghost mt", onclick: () => { close(); blockDriver(p.member_id, p.driver); } }, "Block " + p.driver),
+      ME.is_admin ? h("button", { class: "btn wide danger mt", onclick: () => { close(); remove(); } }, "Remove (admin)") : null,
+      h("button", { class: "btn wide ghost mt", onclick: close }, "Cancel")].filter(Boolean)));
+  } }, svg(ICON.more));
+}
+
 // ---------- feed ----------
 let feedFilter = "all";
 async function viewFeed() {
@@ -470,7 +595,7 @@ async function viewFeed() {
       h("button", { class: "fakeinput grow", onclick: () => openPost() }, "Share a build or photo…"),
       h("button", { class: "photobtn", "aria-label": "Post a photo", onclick: () => openPost() }, svg(ICON.photo)))) : null;
   const leaders = h("div", { class: "leaders" });
-  shell("feed", emailNudge(), composer, leaders, chips, list);
+  shell("feed", welcomeCard(), composer, leaders, chips, list);
   api("/leaders").then(d => {
     leaders.replaceChildren(...d.leaders.filter(x => x.leader).map(x => h("a", { class: "lead", href: "#ranks/boards", onclick: () => { rankKind = x.kind; } },
       h("div", { class: "label" }, svg(I('<path d="M7 4h10v5a5 5 0 0 1-10 0z"/>', 12, 2.6)), x.label), h("div", { class: "mid" }, fmt(x.kind, x.leader.value)),
@@ -483,8 +608,53 @@ async function viewFeed() {
         : empty(ICON.car, "Add your car to get started.", h("a", { class: "btn", href: "#car" }, "Add my car")));
       return;
     }
-    list.replaceChildren(...d.posts.map(postCard));
+    list.replaceChildren(...feedCards(d.posts));
+    const addMore = (d) => {
+      if (!d.more) return;
+      const last = d.posts[d.posts.length - 1];
+      const btn = h("button", { class: "btn wide ghost", style: "margin-bottom:14px", onclick: async () => {
+        btn.disabled = true; btn.textContent = "Loading…";
+        try { const n = await api("/feed?filter=" + feedFilter + "&before=" + last.created + "-" + last.id); btn.remove(); list.append(...feedCards(n.posts)); addMore(n); }
+        catch (e) { toast(e.message); btn.disabled = false; btn.textContent = "Show older posts"; }
+      } }, "Show older posts");
+      list.append(btn);
+    };
+    addMore(d);
   } catch (e) { list.replaceChildren(empty(ICON.feed, e.message)); }
+}
+// A driver's medals from the same day share one card.
+function feedCards(posts) {
+  const out = [], open = {};
+  for (const p of posts) {
+    const g = p.kind === "medal" && open[p.member_id];
+    if (g && g[0].created - p.created < 86400) { g.push(p); continue; }
+    const item = [p];
+    if (p.kind === "medal") open[p.member_id] = item;
+    out.push(item);
+  }
+  return out.map(g => g.length > 1 ? medalPost(g[0], g) : postCard(g[0]));
+}
+async function viewPost(id) {
+  const box = h("div", {}, skel(1, 260));
+  shell("feed", { back: "#feed" }, box);
+  try {
+    const card = postCard((await api("/posts/" + id)).post);
+    box.replaceChildren(card);
+    card.querySelector(".cbtn")?.click();
+  } catch (e) { box.replaceChildren(empty(ICON.feed, e.message)); }
+}
+async function runSheet(id) {
+  let r;
+  try { r = await api("/scores/" + id); } catch (e) { toast(e.message); return; }
+  const what = r.kind === "drive" ? "Drive" : r.kind === "jump" ? "Jump" : "Wheelie";
+  sheet(what + " · " + r.car, (box, close) => {
+    const top = r.graph ? Math.max(...r.graph.a) : null;
+    box.append(...[h("div", { class: "stat" + (r.car_rank === 1 && r.kind !== "drive" ? " gold" : " hl") }, h("div", { class: "label" }, r.kind === "drive" ? "Drive time" : r.car_rank === 1 ? "This car's best" : ord(r.car_rank) + " best of " + r.car_runs + " for this car"),
+        h("div", { class: "big" }, fmt(r.kind, r.value)), graphSvg(r.graph),
+        r.graph ? h("div", { class: "small" }, "How high the nose was during the run. Highest: " + Math.round(top) + "°. The dashed line is 30°.") : null),
+      h("div", { class: "sub", style: "margin:12px 0" }, r.driver + " · " + dayLabel(r.created) + " at " + clock(r.created) + (r.note ? " · " + r.note : "")),
+      h("button", { class: "btn wide ghost", onclick: close }, "Close")].filter(Boolean));
+  });
 }
 function scoreLabel(p) {
   const what = ({ wheelie: "wheelie", jump: "jump", drive: "drive time" })[p.score_kind] || p.score_kind;
@@ -514,7 +684,7 @@ function postCard(p) {
       p.score_note ? h("div", { class: "sub" }, p.score_note) : null));
   } else {
     if (p.text) body.push(h("div", { style: "font-size:15px;white-space:pre-wrap;line-height:1.5" }, p.text));
-    if (p.photo_id) body.push(h("img", { class: "photo", src: "/photos/" + p.photo_id + ".jpg", alt: "Photo from " + p.driver, loading: "lazy" }));
+    if (p.photo_id) body.push(h("img", { class: "photo", src: "/photos/" + p.photo_id + ".jpg", alt: "Photo from " + p.driver, loading: "lazy", style: "cursor:zoom-in", onclick: () => viewPhoto("/photos/" + p.photo_id + ".jpg", "Photo from " + p.driver) }));
     if (p.link) body.push(h("a", { href: p.link, target: "_blank", rel: "noopener", class: "row", style: "background:var(--card2);border-radius:14px;padding:12px" },
       svg(ICON.play), h("span", { class: "grow ellipsis", style: "font-size:13px" }, p.link)));
   }
@@ -526,21 +696,23 @@ function postCard(p) {
   } });
   const draw = () => { like.className = p.liked ? "on" : ""; like.setAttribute("aria-pressed", p.liked); like.replaceChildren(likeIcon(), p.likes ? String(p.likes) : "Like"); };
   draw();
-  const cbtn = h("button", { onclick: () => toggleComments(p, cbox, cbtn) }, svg(ICON.chat), p.n_comments ? String(p.n_comments) : "Comment");
+  const cbtn = h("button", { class: "cbtn", onclick: () => toggleComments(p, cbox, cbtn) }, svg(ICON.chat), p.n_comments ? String(p.n_comments) : "Comment");
   const actions = h("div", { class: "actions" }, like, cbtn,
-    (p.mine || ME.is_admin) ? h("button", { class: "right", "aria-label": "More", onclick: async () => {
+    moreMenu(p, async () => {
       if (!(await ask("Delete this post?", "Delete", p.kind === "score" ? "This also removes the run from the leaderboards." : ""))) return;
       try { await api(p.kind === "score" ? "/scores/" + p.score_id : "/posts/" + p.id, { method: "DELETE" }); card.remove(); toast("Deleted"); } catch (e) { toast(e.message); }
-    } }, svg(ICON.more)) : null);
+    }));
   const card = h("article", { class: "card" }, head, ...body, actions, cbox);
   return card;
 }
-function medalPost(p) {
+function medalPost(p, group) {
   const m = MEDAL[p.text];
   if (!m) return h("span");
   const card = h("article", { class: "card" },
     h("div", { class: "row" }, userLink(p.member_id, avatar(p.driver, p.member_id)),
-      h("div", { class: "grow" }, h("div", { style: "font-size:15px" }, userLink(p.member_id, p.driver), h("span", { style: "color:var(--soft)" }, " earned a medal")), h("div", { class: "sub" }, ago(p.created)))),
+      h("div", { class: "grow" }, h("div", { style: "font-size:15px" }, userLink(p.member_id, p.driver), h("span", { style: "color:var(--soft)" }, group ? " earned " + group.length + " medals" : " earned a medal")), h("div", { class: "sub" }, ago(p.created)))),
+    group ? h("div", { class: "stat gold", style: "padding:10px 8px" }, h("div", { class: "shelf" }, ...group.filter(x => MEDAL[x.text]).map(x => h("button", { onclick: () => medalSheet(MEDAL[x.text], [{ detail: x.link, earned: x.created }]) },
+        medalNode(MEDAL[x.text], 86), MEDAL[x.text].name)))) :
     h("button", { class: "stat gold", style: "flex-direction:row;align-items:center;gap:14px;border:1px solid var(--gold-line);text-align:left", onclick: () => medalSheet(m, [{ detail: p.link, earned: p.created }]) },
       medalNode(m, 92), h("div", { class: "grow" }, h("span", { class: "rar " + m.rarity }, m.rarity),
         h("div", { class: "mid", style: "color:var(--gold);margin-top:6px" }, m.name), h("div", { class: "sub" }, p.link || m.how))));
@@ -551,12 +723,12 @@ function medalPost(p) {
   } });
   const dl = () => { like.className = p.liked ? "on" : ""; like.replaceChildren(svg(p.liked ? ICON.heartOn : ICON.heart), p.likes ? String(p.likes) : "Congrats"); };
   dl();
-  const cbtn = h("button", { onclick: () => toggleComments(p, cbox, cbtn) }, svg(ICON.chat), p.n_comments ? String(p.n_comments) : "Comment");
+  const cbtn = h("button", { class: "cbtn", onclick: () => toggleComments(p, cbox, cbtn) }, svg(ICON.chat), p.n_comments ? String(p.n_comments) : "Comment");
   card.append(h("div", { class: "actions" }, like, cbtn,
-    (p.mine || ME.is_admin) ? h("button", { class: "right", "aria-label": "More", onclick: async () => {
-      if (!(await ask("Hide this from the feed?", "Hide", "The medal stays in the medal case."))) return;
-      try { await api("/posts/" + p.id, { method: "DELETE" }); card.remove(); } catch (e) { toast(e.message); }
-    } }, svg(ICON.more)) : null), cbox);
+    moreMenu(p, async () => {
+      if (!(await ask("Hide this from the feed?", "Hide", (group || []).length > 1 ? "The medals stay in the medal case." : "The medal stays in the medal case."))) return;
+      try { for (const x of group || [p]) await api("/posts/" + x.id, { method: "DELETE" }); card.remove(); } catch (e) { toast(e.message); }
+    })), cbox);
   return card;
 }
 async function toggleComments(p, box, btn) {
@@ -572,7 +744,12 @@ async function toggleComments(p, box, btn) {
       try { await api("/posts/" + p.id + "/comments", { method: "POST", json: { text: inp.value } }); p.n_comments++; btn.lastChild.textContent = p.n_comments; await load(); } catch (e) { toast(e.message); send.disabled = false; }
     } }, svg(ICON.send));
     box.replaceChildren(...d.comments.map(c => h("div", { class: "c" }, userLink(c.member_id, avatar(c.driver, c.member_id, "sm")),
-        h("div", { style: "min-width:0" }, h("div", { class: "bub" }, userLink(c.member_id, c.driver), h("div", {}, c.text)), h("div", { class: "small", style: "margin:3px 0 0 12px" }, ago(c.created))))),
+        h("div", { style: "min-width:0" }, h("div", { class: "bub" }, userLink(c.member_id, c.driver), h("div", {}, c.text)), h("div", { class: "small", style: "margin:3px 0 0 12px" }, ago(c.created), " · ",
+          c.member_id === ME.id || p.mine || ME.is_admin ? h("button", { class: "small", style: "background:none;border:0;padding:4px", onclick: async () => {
+            if (!(await ask("Delete this comment?"))) return;
+            try { await api("/comments/" + c.id, { method: "DELETE" }); p.n_comments--; btn.lastChild.textContent = p.n_comments || "Comment"; await load(); } catch (e) { toast(e.message); }
+          } }, "Delete") : null,
+          c.member_id !== ME.id ? h("button", { class: "small", style: "background:none;border:0;padding:4px", onclick: () => reportSheet("comment", c.id, "this comment") }, "Report") : null)))),
       h("div", { class: "row" }, avatar(ME.name, ME.id, "sm"), inp, send));
   };
   try { await load(); } catch (e) { box.replaceChildren(h("div", { class: "small" }, e.message)); }
@@ -629,7 +806,7 @@ async function viewCar(id) {
   const details = [c.model].filter(Boolean);
   const synced = [c.board, c.firmware && ("Firmware " + c.firmware), c.battery].filter(Boolean);
   const top = h("section", { class: "card", style: "padding:0;overflow:hidden;gap:0" },
-    c.photo_id ? h("img", { class: "photo", style: "border-radius:0;max-height:280px", src: "/photos/" + c.photo_id + ".jpg", alt: c.name })
+    c.photo_id ? h("img", { class: "photo", style: "border-radius:0;max-height:280px", src: "/photos/" + c.photo_id + ".jpg", alt: c.name, onclick: () => viewPhoto("/photos/" + c.photo_id + ".jpg", c.name) })
       : h("button", { style: "height:150px;width:100%;border:0;background:#18241d;display:flex;flex-direction:column;gap:6px;align-items:center;justify-content:center;color:#7fa58c;font-size:13px", onclick: () => d.mine && addPic.click() },
           svg(I('<path d="M3 14l2-5h14l2 5v4H3z"/><circle cx="7.5" cy="18" r="1.8"/><circle cx="16.5" cy="18" r="1.8"/>', 40, 1.4)), d.mine ? "Tap to add a photo" : "No photo yet"),
     h("div", { style: "padding:14px 16px 16px;display:flex;flex-direction:column;gap:8px" },
@@ -663,12 +840,12 @@ async function viewCar(id) {
   if (!d.mine) parts.push(h("a", { class: "btn wide ghost", style: "margin-bottom:14px", href: "#chat/" + c.member_id }, svg(ICON.chat), "Message " + c.owner));
   // photos
   const thumbs = h("div", { class: "thumbs" }, ...d.photos.map(ph => h("div", { class: "t" },
-    h("img", { src: "/photos/" + ph.id + ".jpg", alt: "Photo of " + c.name, loading: "lazy" }),
+    h("img", { src: "/photos/" + ph.id + ".jpg", alt: "Photo of " + c.name, loading: "lazy", onclick: () => viewPhoto("/photos/" + ph.id + ".jpg", c.name) }),
     d.mine ? h("button", { onclick: async () => { if (!(await ask("Delete this photo?"))) return; try { await api("/photos/" + ph.id, { method: "DELETE" }); viewCar(c.id); } catch (e) { toast(e.message); } } }, "Delete") : null)));
   const addPic = h("input", { type: "file", accept: "image/*", class: "hide", onchange: async () => {
     if (!addPic.files[0]) return;
     try { toast("Uploading…"); const blob = await shrinkPhoto(addPic.files[0]);
-      await api("/photos?car_id=" + c.id + "&cover=1", { method: "POST", raw: blob }); toast("Photo added"); viewCar(c.id); } catch (e) { toast(e.message); }
+      await api("/photos?car_id=" + c.id + "&cover=1", { method: "POST", raw: blob }); toast("Photo added"); await refreshMe(); viewCar(c.id); } catch (e) { toast(e.message); }
   } });
   parts.push(h("div", { class: "section-title" }, h("h3", {}, "Photos"), d.mine && d.photos.length < 20 ? h("button", { onclick: () => addPic.click() }, "+ Add photo") : h("span", { class: "small" }, d.photos.length + " of 20"), addPic));
   parts.push(d.photos.length ? h("div", { style: "margin-bottom:14px" }, thumbs) : h("div", { class: "card small" }, d.mine ? "No photos yet. The newest one you add becomes the cover." : "No photos yet."));
@@ -689,10 +866,10 @@ async function viewCar(id) {
   const runParts = [];
   if (d.recent.length) {
     runParts.push(h("div", { class: "section-title" }, h("h3", {}, "Recent runs")));
-    runParts.push(h("ul", { class: "list" }, ...d.recent.map(r => h("li", {},
+    runParts.push(h("ul", { class: "list" }, ...d.recent.map(r => h("li", {}, h("button", { class: "plain", onclick: () => runSheet(r.id) },
       h("span", { class: "grow" }, h("div", { style: "font-size:14px;font-weight:600" }, (KINDS[r.kind]?.label || r.kind).replace("Longest ", "").replace(/^./, s => s.toUpperCase())),
         h("div", { class: "small ellipsis" }, ago(r.created) + (r.note ? " · " + r.note : ""))),
-      h("span", { class: "v" }, fmt(r.kind, r.value))))));
+      h("span", { class: "v" }, fmt(r.kind, r.value)), svg(I('<path d="M9 5l7 7-7 7"/>', 14)))))));
   } else runParts.push(h("div", { class: "card small" }, "No runs yet. They show up here by themselves after the car drives."));
   runsBox.append(...runParts);
   if (trackBox && !d.recent.length) segB0()?.children[1].click();
@@ -753,7 +930,7 @@ function trackView(track) {
   const best = Math.min(...Object.values(per));
   return h("div", {},
     h("div", { class: "note", style: "margin-top:4px" }, svg(I('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>', 20)),
-      h("div", {}, "Laps timed by the camera at Matt's home track. Shown here for anyone curious, but not ranked, since other drivers don't have the camera.")),
+      h("div", {}, "Laps timed by the camera at the Pit Brain home track. They aren't ranked, since most tracks don't have a camera.")),
     h("section", { class: "grid4", style: "margin-bottom:6px" },
       h("div", { class: "mini" }, h("b", {}, String(laps)), h("span", {}, "Laps")),
       h("div", { class: "mini" }, h("b", {}, isFinite(best) ? best.toFixed(1) + "s" : "–"), h("span", {}, "Fastest lap")),
@@ -784,11 +961,11 @@ function viewCarForm(car) {
   } }, car ? "Save changes" : "Add car");
   shell("car", ME.cars.length ? { back: "#car", title: car ? c.name : "My cars" } : {},
     h("h2", { style: "margin:4px 0 6px" }, car ? "Edit car" : "Add your car"),
-    h("div", { class: "sub", style: "margin-bottom:18px" }, "Just give it a name. Everything else comes from the car."),
+    h("div", { class: "sub", style: "margin-bottom:18px" }, "Just give it a name. You can change all of this later."),
     field("Car name", inp("name", "e.g. Old Green, Big Orange")),
     field("Model (optional)", inp("model", "e.g. Traxxas Slash 2WD")),
     field("Upgrades (optional)", inp("upgrades", "e.g. new tires, metal gears", 200), "Separate with commas."),
-    h("div", { class: "note" }, svg(ICON.sync), h("div", {}, "The board, firmware and battery fill in by themselves from the car once it syncs. Nothing to look up.")),
+    h("div", { class: "note" }, svg(ICON.sync), h("div", {}, "Next you connect the car, and its runs show up here by themselves.")),
     go,
     car ? h("button", { class: "btn wide danger mt", onclick: async () => {
       if (!(await ask("Delete " + c.name + "?", "Delete car", "All its runs, photos and posts are removed too. This can't be undone."))) return;
@@ -807,7 +984,7 @@ async function viewUser(id) {
   const joined = new Date(m.created * 1000).toLocaleDateString(undefined, { month: "long", year: "numeric" });
   const hero = h("section", { class: "card profile" }, h("div", { class: "banner" }),
     h("div", { class: "body" },
-      h("div", { class: "row", style: "align-items:flex-end" }, avatar(m.name, m.id, "xl"), h("div", { class: "grow" }),
+      h("div", { class: "row", style: "align-items:flex-end" }, FACES[m.id] ? h("button", { style: "background:none;border:0;padding:0;border-radius:50%", "aria-label": "Open photo", onclick: () => viewPhoto("/photos/" + FACES[m.id] + ".jpg", m.name) }, avatar(m.name, m.id, "xl")) : avatar(m.name, m.id, "xl"), h("div", { class: "grow" }),
         d.is_me ? h("button", { class: "btn sm ghost", onclick: editProfile }, svg(ICON.pen), "Edit profile")
           : h("a", { class: "btn sm", href: "#chat/" + m.id }, svg(ICON.chat), "Message")),
       h("div", {}, h("h2", {}, m.name),
@@ -830,7 +1007,10 @@ async function viewUser(id) {
   box.replaceChildren(hero, stats, ...medalCase(m.medals || [], d.is_me, m.name),
     h("div", { class: "section-title" }, h("h3", {}, d.is_me ? "My garage" : m.name + "'s garage"), d.is_me ? h("a", { href: "#car" }, "Manage") : null), garage,
     h("div", { class: "section-title" }, h("h3", {}, "Activity")),
-    ...(d.posts.length ? d.posts.map(postCard) : [h("div", { class: "card small" }, "No posts yet.")]));
+    ...(d.posts.length ? feedCards(d.posts) : [h("div", { class: "card small" }, m.blocked ? "You blocked " + m.name + "." : "No posts yet.")]),
+    ...(d.is_me || m.is_admin ? [] : [h("div", { class: "row", style: "justify-content:center;gap:8px;margin:4px 0 14px" },
+      h("button", { class: "btn sm ghost", onclick: () => reportSheet("member", m.id, m.name) }, "Report"),
+      h("button", { class: "btn sm ghost", onclick: () => blockDriver(m.id, m.name, m.blocked) }, (m.blocked ? "Unblock " : "Block ") + m.name))]));
 }
 function editProfile() {
   sheet("Edit profile", (box, close) => {
@@ -842,7 +1022,15 @@ function editProfile() {
       try { await api("/profile", { method: "POST", json: { name: name.value, home: home.value, bio: bio.value } });
         await refreshMe(); close(); toast("Profile saved"); route(); } catch (e) { toast(e.message); go.disabled = false; }
     } }, "Save");
-    box.append(field("Name", name), field("Where you drive", home, "Optional. Keep it general, like a state."), field("About you", bio), go);
+    const pic = h("input", { type: "file", accept: "image/*", class: "hide", onchange: async () => {
+      if (!pic.files[0]) return;
+      picBtn.disabled = true; picBtn.textContent = "Uploading…";
+      try { await api("/photos?profile=1", { method: "POST", raw: await shrinkPhoto(pic.files[0], 640) }); await refreshMe(); face.replaceChildren(avatar(ME.name, ME.id, "xl")); toast("Picture saved"); } catch (e) { toast(e.message); }
+      picBtn.disabled = false; picBtn.textContent = "Change picture";
+    } });
+    const face = h("div", {}, avatar(ME.name, ME.id, "xl"));
+    const picBtn = h("button", { class: "btn sm ghost", onclick: () => pic.click() }, FACES[ME.id] ? "Change picture" : "Add a picture");
+    box.append(h("div", { class: "row", style: "gap:16px;margin-bottom:18px" }, face, picBtn, pic), field("Name", name), field("Where you drive", home, "Optional. Keep it general, like a state."), field("About you", bio), go);
   });
 }
 
@@ -934,9 +1122,10 @@ async function viewChat(id) {
 
 // ---------- medals ----------
 const MEDAL = Object.fromEntries(MEDALS.map(m => [m.id, m]));
+const liveMedals = () => MEDALS.filter(m => m.id !== "big_air" || KINDS.jump); // hidden until cars can send jumps
 const medalNode = (m, size, locked) => h("span", { html: medalSvg(m, size, locked), style: "display:block;line-height:0" });
 const GROUPS = [["drive", "Driving medals", "Your car sends the proof, so nobody types anything."],
-  ["crew", "Pit Crew medals", "For Pit Crew members (free for everyone while we test)."],
+  ["crew", "Pit Crew medals", "For Pit Crew members. Everyone is one right now."],
   ["award", "Awards", "Given by Pit Brain. Can't be bought."]];
 function medalProgress(m, pr) {
   if (!pr) return null;
@@ -982,9 +1171,9 @@ async function viewMedals() {
   try { d = await api("/medals"); } catch (e) { box.replaceChildren(empty(ICON.ranks, e.message)); return; }
   const by = {};
   for (const e of d.have) (by[e.medal_id] = by[e.medal_id] || []).push(e);
-  const got = MEDALS.filter(m => by[m.id]).length, pct = got / MEDALS.length;
-  const ring = h("span", { class: "ring", html: `<svg viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="27" fill="none" stroke="#28312c" stroke-width="7"/><circle cx="32" cy="32" r="27" fill="none" stroke="#ffcc66" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(pct * 169.6).toFixed(1)} 170" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle" font-family="Chakra Petch,sans-serif" font-weight="700" font-size="15" fill="#eef2ee">${got}/${MEDALS.length}</text></svg>` });
-  const nextUp = MEDALS.map(m => [m, medalProgress(m, d.progress)]).filter(([m, p]) => p && !by[m.id]).sort((a, b) => b[1].pct - a[1].pct)[0];
+  const live = liveMedals(), got = live.filter(m => by[m.id]).length, pct = got / live.length;
+  const ring = h("span", { class: "ring", html: `<svg viewBox="0 0 64 64" width="64" height="64"><circle cx="32" cy="32" r="27" fill="none" stroke="#28312c" stroke-width="7"/><circle cx="32" cy="32" r="27" fill="none" stroke="#ffcc66" stroke-width="7" stroke-linecap="round" stroke-dasharray="${(pct * 169.6).toFixed(1)} 170" transform="rotate(-90 32 32)"/><text x="32" y="37" text-anchor="middle" font-family="Chakra Petch,sans-serif" font-weight="700" font-size="15" fill="#eef2ee">${got}/${live.length}</text></svg>` });
+  const nextUp = live.map(m => [m, medalProgress(m, d.progress)]).filter(([m, p]) => p && !by[m.id]).sort((a, b) => b[1].pct - a[1].pct)[0];
   const parts = [h("section", { class: "card progress-hero" }, ring, h("div", { class: "grow" },
     h("div", { class: "name" }, got ? "Your medal case" : "Start your medal case"),
     h("div", { class: "sub" }, nextUp ? "Closest: " + nextUp[0].name + " · " + nextUp[1].text : "Drive and the medals come to you.")))];
@@ -1003,7 +1192,7 @@ async function viewMedals() {
   }
   for (const [g, title, note] of GROUPS) {
     parts.push(h("div", { class: "section-title" }, h("h3", {}, title)), h("div", { class: "small", style: "margin:-6px 2px 10px" }, note));
-    parts.push(h("div", { class: "medalgrid" }, ...MEDALS.filter(m => m.group === g).map(m => {
+    parts.push(h("div", { class: "medalgrid" }, ...live.filter(m => m.group === g).map(m => {
       const list = by[m.id], pr = !list && medalProgress(m, d.progress);
       return h("button", { class: "medal" + (list ? "" : " locked"), onclick: () => medalSheet(m, list, d.owners[m.id] || 0, d.drivers, pr) },
         medalNode(m, 110, !list), h("b", {}, m.name),
@@ -1020,8 +1209,8 @@ function trophySeg(on) {
 function medalCase(medals, isMe, name) {
   const by = {};
   for (const e of medals) (by[e.medal_id] = by[e.medal_id] || []).push(e);
-  const ids = MEDALS.filter(m => by[m.id]);
-  return [h("div", { class: "section-title" }, h("h3", {}, "Medals", h("span", { class: "small", style: "font-family:Inter;font-weight:500" }, " " + ids.length + " of " + MEDALS.length)),
+  const ids = liveMedals().filter(m => by[m.id]);
+  return [h("div", { class: "section-title" }, h("h3", {}, "Medals", h("span", { class: "small", style: "font-family:Inter;font-weight:500" }, " " + ids.length + " of " + liveMedals().length)),
       isMe ? h("a", { href: "#ranks" }, "See all") : null),
     ids.length ? h("div", { class: "card", style: "padding:10px 8px" }, h("div", { class: "shelf" }, ...ids.map(m => h("button", { onclick: () => medalSheet(m, by[m.id]) }, medalNode(m, 86), m.name + (by[m.id].length > 1 ? " ×" + by[m.id].length : "")))))
       : h("div", { class: "card small" }, isMe ? "No medals yet. Your first wheelie earns First Lift." : name + " hasn't earned a medal yet.")];
@@ -1057,13 +1246,16 @@ async function viewRanks() {
 
 // ---------- me ----------
 async function viewMe() {
+  const pushSlot = h("div", {});
+  pushCard().then(c => { if (c) pushSlot.replaceChildren(c); });
   const parts = [
     h("a", { class: "card", href: "#user/" + ME.id, style: "color:var(--text)" },
       h("div", { class: "row" }, avatar(ME.name, ME.id), h("div", { class: "grow" }, h("div", { class: "name", style: "font-size:17px" }, ME.name),
         h("div", { class: "sub" }, "View your profile")), founder(ME.founder_no), svg(I('<path d="M9 5l7 7-7 7"/>', 18)))),
-    h("div", { class: "note" }, h("span", { class: "badge hot" }, "Pit Crew"), h("div", {}, "Everyone gets the Pit Crew extras free while we test.")),
+    h("div", { class: "note" }, h("span", { class: "badge hot" }, "Pit Crew"), h("div", {}, "All Pit Crew extras are free for everyone right now.")),
     h("div", { class: "section-title" }, h("h3", {}, "Settings")),
-    h("section", { class: "card" }, h("div", { class: "name" }, "Put the Garage on your home screen"),
+    pushSlot,
+    isInstalled() ? null : h("section", { class: "card" }, h("div", { class: "name" }, "Put the Garage on your home screen"),
       h("div", { class: "sub", style: "line-height:1.6" },
         "iPhone: in Safari tap Share, then ", h("b", {}, "Add to Home Screen"), ".", h("br", {}),
         "Android: in Chrome tap ⋮, then ", h("b", {}, "Add to Home screen"), ".")),
@@ -1229,15 +1421,21 @@ async function loadAdmin(box) {
       nameIn.value = ""; carIn.value = ""; modelIn.value = "";
     } catch (e) { toast(e.message); }
   } }, "Make sign-in code");
-  box.replaceChildren(
+  box.replaceChildren(...[
     h("div", { class: "section-title" }, h("h3", {}, "Admin controls")),
     h("section", { class: "card" }, h("div", { class: "name" }, "Invite a driver"), field("Name", nameIn),
       field("Their car (optional)", carIn, "Fill this in to have their account and car ready. They just open the link and type their name."),
       field("Car model (optional)", modelIn), make, made,
       d.invites.length ? h("div", { class: "small mt" }, "Unused codes: ", ...d.invites.map(i => h("span", { class: "tag", style: "display:inline-block;margin:4px 4px 0 0" }, i.code + (i.name ? " (" + i.name + ")" : "")))) : null),
-    piCard(),
+    d.pi_tools ? piCard() : null,
     ledCard(d.leds),
     giveAwardCard(d.members),
+    d.reports.length ? h("section", { class: "card" }, h("div", { class: "name" }, "Reports"), ...d.reports.map(r => h("div", { style: "border-top:1px solid var(--line);padding-top:10px" },
+      h("div", { style: "font-size:14px" }, h("b", {}, r.reason || "No reason"), " · " + r.kind + " by ", r.about ? userLink(r.about_id, r.about) : "someone"),
+      r.quote ? h("div", { class: "sub", style: "overflow-wrap:anywhere" }, "“" + r.quote + "”") : null,
+      h("div", { class: "row" }, h("span", { class: "small grow" }, "from " + r.driver + ", " + updated(r.created)),
+        r.kind === "post" ? h("a", { class: "btn sm ghost", href: "#post/" + r.target_id }, "Open") : null,
+        h("button", { class: "btn sm ghost", onclick: async () => { try { await api("/admin/reports/" + r.id + "/done", { method: "POST" }); loadAdmin(box); pollUnread(); } catch (e) { toast(e.message); } } }, "Done"))))) : null,
     h("section", { class: "card" }, h("div", { class: "name" }, "Help requests"),
       d.mail.on && d.mail.alerts ? null : h("div", { class: "small" }, "Email alerts are off, so check here for new requests."),
       d.help.length ? null : h("div", { class: "small" }, "None yet.")),
@@ -1255,7 +1453,7 @@ async function loadAdmin(box) {
     h("section", { class: "card" }, h("div", { class: "name" }, "USB drive"),
       h("div", { class: "small", style: "font-size:13px;line-height:1.6" },
         "Free space: ", h("b", {}, gb(d.disk.free)), h("br", {}),
-        "Photos " + mb(d.disk.photos) + " · Logs " + mb(d.disk.logs) + " · Database " + mb(d.disk.db) + " · Backups " + mb(d.disk.backups), h("br", {}), backupLine(d.backup2))));
+        "Photos " + mb(d.disk.photos) + " · Logs " + mb(d.disk.logs) + " · Database " + mb(d.disk.db) + " · Backups " + mb(d.disk.backups), h("br", {}), backupLine(d.backup2)))].filter(Boolean));
 }
 
 function backupLine(b) {
@@ -1272,16 +1470,18 @@ async function refreshMe() {
   KINDS = d.kinds;
   ME = d.signed_in ? d : null;
   EMAIL_ON = !!d.email_on;
-  if (ME) { UNREAD = d.unread || 0; SUPPORT = d.support || 0; }
+  if (ME) { UNREAD = d.unread || 0; SUPPORT = d.support || 0; NOTES = d.notes || 0; FACES = d.faces || {}; }
 }
 function route() {
   if (!ME) return viewSignin();
-  document.querySelectorAll(".sheet-bg").forEach(s => s.remove());
+  document.querySelectorAll(".sheet-bg,.viewer").forEach(s => s.remove());
   const [k, id] = location.hash.replace(/^#/, "").split("/");
   if (k === "car") return viewCar(id);
   if (k === "ranks") return id === "boards" ? viewRanks() : viewMedals();
   if (k === "me") return viewMe();
   if (k === "user") return viewUser(id);
+  if (k === "notes") return viewNotes();
+  if (k === "post" && id) return viewPost(id);
   if (k === "inbox") return viewInbox();
   if (k === "chat" && id) return viewChat(id);
   return viewFeed();

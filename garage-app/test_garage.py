@@ -268,6 +268,148 @@ class Garage(unittest.TestCase):
         self.assertEqual(backup.check(self.second)["missing_photos"], 1, "a broken backup must be noticed")
         self.assertRaises(RuntimeError, backup.make, self.data, self.tmp + "/not-plugged-in")
 
+    def bell(self, ck):
+        return [n["text"] for n in self.call("/notes", cookie=ck)[1]["notes"]]
+
+    def test_bell_tells_people_what_happened(self):
+        sam, lee = self.driver("Sam"), self.driver("Lee")
+        _, sk = self.car(sam)
+        _, lk = self.car(lee)
+        self.call("/posts", {"text": "new tires"}, sam)
+        post = self.call("/feed", cookie=lee)[1]["posts"][0]["id"]
+        for _ in range(3):
+            self.call(f"/posts/{post}/like", {}, lee)   # on, off, on
+        self.call(f"/posts/{post}/comments", {"text": "nice"}, lee)
+        self.call(f"/posts/{post}/comments", {"text": "thanks"}, sam)
+        self.call(f"/posts/{post}/like", {}, sam)
+        self.assertEqual(self.call("/unread", cookie=sam)[1]["notes"], 2)
+        self.assertEqual(self.bell(sam), ["Lee commented: nice", "Lee liked your post"])
+        self.assertEqual(self.call("/unread", cookie=sam)[1]["notes"], 0)
+        self.assertEqual(self.bell(lee), ["Sam also commented: thanks"])
+        self.run_(sk, "a", 2)
+        self.run_(lk, "b", 3)
+        self.assertIn("Lee took 1st place from you: longest wheelie 3.0 s", self.bell(sam))
+        self.run_(sk, "old", 9, quiet=True)
+        self.assertNotIn("9.0 s", " ".join(self.bell(lee)), "old runs sent in bulk stay quiet")
+
+    def test_phone_is_woken_and_forgotten(self):
+        import base64
+        import http.server
+        import threading
+        got = []
+
+        class Phone(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                got.append((self.path, self.headers["Authorization"], self.headers["TTL"]))
+                self.send_response(410 if "gone" in self.path else 201)
+                self.end_headers()
+
+            def log_message(self, *a):
+                pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Phone)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        at = f"http://127.0.0.1:{srv.server_port}"
+        self.start(GARAGE_PUSH_TEST_HOST=at)
+        sam, lee = self.driver("Sam"), self.driver("Lee")
+        for bad in ("http://192.168.1.1/x", "https://evil.test/x", "https://fcm.googleapis.com.evil.test/x", "https://fcm.googleapis.com:8443/x"):
+            self.assertEqual(self.call("/push", {"url": bad}, sam)[0], 400, bad)
+        self.assertEqual(self.call("/push", {"url": at + "/sam"}, sam)[0], 200)
+        self.assertEqual(self.call("/push", {"url": at + "/gone"}, sam)[0], 200)
+        self.call("/messages/2", {"text": "secret words"}, lee)
+        for _ in range(100):
+            if len(got) == 2:
+                break
+            time.sleep(.05)
+        self.assertEqual({g[0] for g in got}, {"/sam", "/gone"})
+        # the signature must be real: check it with openssl against the public key phones are given
+        jwt, key = re.fullmatch(r"vapid t=(\S+), k=(\S+)", got[0][1]).groups()
+        self.assertEqual(key, self.call("/me", cookie=sam)[1]["push_key"])
+        body, sig = jwt.rsplit(".", 1)
+        raw = base64.urlsafe_b64decode(sig + "==")
+        self.assertEqual(len(raw), 64)
+        ints = b"".join(b"\x02" + bytes([len(x)]) + x for x in ((b"\0" + n.lstrip(b"\0") if n.lstrip(b"\0")[0] > 127 else n.lstrip(b"\0")) for n in (raw[:32], raw[32:])))
+        with open(self.tmp + "/sig", "wb") as f:
+            f.write(b"\x30" + bytes([len(ints)]) + ints)
+        with open(self.tmp + "/pub", "wb") as f:
+            subprocess.run(["openssl", "ec", "-in", self.data + "/push-key.pem", "-pubout"], stdout=f, stderr=subprocess.DEVNULL, check=True)
+        r = subprocess.run(["openssl", "dgst", "-sha256", "-verify", self.tmp + "/pub", "-signature", self.tmp + "/sig"], input=body.encode(), capture_output=True)
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertEqual(self.call("/push-text", cookie=sam)[1], {"text": "New message from Lee", "link": "#chat/3"})
+        con = sqlite3.connect(self.data + "/garage.db")
+        self.addCleanup(con.close)
+        for _ in range(60):
+            left = [x[0] for x in con.execute("SELECT url FROM push_subs")]
+            if len(left) == 1:
+                break
+            time.sleep(.05)
+        self.assertEqual(left, [at + "/sam"])
+        self.call("/signout", {}, sam)
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM push_subs").fetchone()[0], 0, "a signed-out phone stays quiet")
+
+    def test_block_and_report(self):
+        sam, lee = self.driver("Sam"), self.driver("Lee")
+        self.call("/posts", {"text": "mean post"}, lee)
+        self.call("/posts", {"text": "sam post"}, sam)
+        posts = {p["text"]: p["id"] for p in self.call("/feed", cookie=sam)[1]["posts"]}
+        self.call(f"/posts/{posts['sam post']}/comments", {"text": "mean comment"}, lee)
+        self.call("/messages/2", {"text": "mean"}, lee)
+        self.assertEqual(self.call("/report", {"kind": "post", "id": posts["mean post"], "reason": "Rude"}, sam)[0], 200)
+        self.assertIn("reported a post: Rude", self.mails("help@pit.test")[0])
+        rep = self.call("/admin", cookie=self.admin)[1]["reports"][0]
+        self.assertEqual((rep["driver"], rep["about"], rep["quote"]), ("Sam", "Lee", "mean post"))
+        self.call(f"/admin/reports/{rep['id']}/done", {}, self.admin)
+        self.assertEqual(self.call("/admin", cookie=self.admin)[1]["reports"], [])
+        self.assertEqual(self.call("/block/3", {}, sam)[0], 200)
+        self.assertEqual(self.call("/block/1", {}, sam)[0], 400)
+        for me, other in ((sam, "mean post"), (lee, "sam post")):
+            self.assertNotIn(other, [p["text"] for p in self.call("/feed", cookie=me)[1]["posts"]])
+        self.assertEqual(self.call(f"/posts/{posts['sam post']}/comments", cookie=sam)[1]["comments"], [])
+        self.assertEqual(self.call("/messages/2", {"text": "again"}, lee)[0], 403)
+        self.assertEqual(self.call("/messages/3", {"text": "again"}, sam)[0], 403)
+        self.assertEqual((self.call("/unread", cookie=sam)[1]["unread"], self.call("/messages", cookie=sam)[1]["conversations"]), (0, []))
+        self.call("/block/3", cookie=sam, method="DELETE")
+        self.assertEqual(self.call("/messages/2", {"text": "again"}, lee)[0], 200)
+
+    def test_feed_pages_cover_everything_once(self):
+        ck = self.driver("Sam")
+        con = sqlite3.connect(self.data + "/garage.db")
+        t = int(time.time())
+        con.executemany("INSERT INTO posts(member_id,kind,text,created) VALUES(2,'build',?,?)", [(str(i), t - i // 3 * 10) for i in range(75)])
+        con.commit()
+        con.close()
+        seen, before = [], ""
+        while True:
+            d = self.call("/feed?before=" + before, cookie=ck)[1]
+            seen += [p["id"] for p in d["posts"]]
+            if not d["more"]:
+                break
+            before = f"{d['posts'][-1]['created']}-{d['posts'][-1]['id']}"
+        self.assertEqual((len(seen), len(set(seen))), (75, 75))
+
+    def test_profile_picture_and_run_details(self):
+        ck, lee = self.driver("Sam"), self.driver("Lee")
+        a = self.call("/photos?profile=1", JPEG, ck)[1]["id"]
+        b = self.call("/photos?profile=1", JPEG, ck)[1]["id"]
+        self.assertEqual(self.call("/me", cookie=lee)[1]["faces"], {"2": b})
+        self.assertEqual((self.raw(f"/photos/{a}.jpg", cookie=lee)[0], self.raw(f"/photos/{b}.jpg", cookie=lee)[0]), (404, 200))
+        self.assertEqual(len(os.listdir(self.data + "/photos")), 1, "the old picture is gone from the drive")
+        _, key = self.car(ck)
+        rid = self.run_(key, "r", 2, log_text="t_ms,pitch\n0,1\n50,20\n100,30\n")[1]["id"]
+        r = self.call(f"/scores/{rid}", cookie=lee)[1]
+        self.assertEqual((r["graph"]["a"], r["car_rank"], r["driver"]), ([1, 20, 30], 1, "Sam"))
+
+    def test_jumps_hidden_until_a_car_sends_one(self):
+        ck = self.driver("Sam")
+        self.assertNotIn("jump", self.call("/me", cookie=ck)[1]["kinds"])
+        self.run_(self.car(ck)[1], "j", .5, kind="jump")
+        self.assertIn("jump", self.call("/me", cookie=ck)[1]["kinds"])
+
+    def test_pi_tools_can_be_switched_off(self):
+        self.start(GARAGE_PI_TOOLS="off")
+        self.assertEqual((self.raw("/pi-files/files", cookie=self.admin)[0], self.call("/admin/pi", cookie=self.admin)[0]), (404, 404))
+
     def test_admin_sees_backup_state(self):
         for _ in range(60):
             b = self.call("/admin", cookie=self.admin)[1]["backup2"]

@@ -8,7 +8,7 @@
 <meta property="og:title" content="Pit Brain RC: Pro Stock board">
 <meta property="og:description" content="Pit Brain Pro Stock: a plug-in brain board for 1/10 RC cars. Phone control over Wi-Fi, gyro slide catch, anti-flip, wheelies, addressable lights and self-driving preset ovals. 3 Founder spots.">
 <meta property="og:type" content="website">
-<meta property="og:image" content="https://matthewborman118-bot.github.io/pitbrain/og.jpg">
+<meta property="og:image" content="https://matthewborman118-bot.github.io/pitbrain/og-slash.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="logo-icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="logo-icon-180.png">
@@ -64,6 +64,26 @@ section{padding-block:clamp(56px,9vw,110px)}
 /* hero */
 .hero{position:relative;min-height:min(92vh,880px);display:grid;align-items:end;overflow:hidden;isolation:isolate;padding-block:120px 64px}
 
+/* Dan's Slash */
+.slash{padding-bottom:0}
+.slash-row{display:grid;grid-template-columns:.75fr 1.3333fr .75fr;gap:14px}
+.slash-row figure{margin:0;border-radius:12px;overflow:hidden;background:var(--panel)}
+.slash-row img{display:block;width:100%;height:100%;object-fit:cover}
+@media (max-width:720px){.slash-row{grid-template-columns:1fr 1fr}.slash-row figure:nth-child(2){grid-column:1/-1;grid-row:1}}
+/* plug picture */
+.plugmap{display:block;width:100%;height:auto}
+.plugmap .t{font:900 italic 21px var(--display);text-transform:uppercase;letter-spacing:.02em}
+.plugmap .g{font:600 15.5px var(--body);fill:var(--ink)}
+.plugmap .n{font:500 14.5px var(--body);fill:var(--muted)}
+.plugmap .num{font:800 14px var(--mono);text-anchor:middle;fill:#0a0c0f}
+.pm-small{display:none}
+.pluglist{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:14px}
+.pluglist li{display:grid;grid-template-columns:30px 1fr;gap:12px}
+.pluglist i{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font:800 .85rem var(--mono);color:#0a0c0f}
+.pluglist b{display:block;font:900 italic 1.2rem/1.1 var(--display);text-transform:uppercase}
+.pluglist span{color:#d6dce2;font-size:1rem}.pluglist small{display:block;color:var(--muted);font-size:.92rem;margin-top:2px}
+@media (max-width:900px){.pm-wide{display:none}.pm-small{display:block}}
+
 /* lineup */
 #lineup{background:var(--bg)}
 .micro-row{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
@@ -94,9 +114,9 @@ section{padding-block:clamp(56px,9vw,110px)}
 .band p{color:#d6dce2;max-width:46ch;margin-top:12px;font-size:1.1rem;text-shadow:0 2px 14px rgba(0,0,0,.8)}
 .band .eyebrow{text-shadow:0 2px 10px rgba(0,0,0,.8)}
 @media (max-width:560px){.band{min-height:420px}}
-.hero-bg{position:absolute;inset:0;z-index:-2;background:url(hero-ecx-wide.webp) 100% 50%/cover no-repeat}
-@media (max-width:720px){.hero-bg{background-image:url(hero-ecx-night.webp);background-position:50% 20%}}
-.hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(10,12,15,.96) 0%,rgba(10,12,15,.82) 38%,rgba(10,12,15,.25) 72%,rgba(10,12,15,.55) 100%),linear-gradient(0deg,var(--bg) 0%,rgba(10,12,15,0) 35%)}
+.hero-bg{position:absolute;inset:0;z-index:-2;background:url(hero-slash-wide.webp) 70% 30%/cover no-repeat}
+
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(10,12,15,.96) 0%,rgba(10,12,15,.72) 36%,rgba(10,12,15,0) 62%),linear-gradient(0deg,var(--bg) 0%,rgba(10,12,15,0) 35%)}
 .hero .wrap{display:grid;grid-template-columns:1.1fr .9fr;gap:30px;align-items:end;width:100%}
 .hero h1{font-family:"Bungee",var(--display);font-weight:400;text-transform:uppercase;font-size:clamp(2.9rem,8.6vw,5.7rem);line-height:1}
 .hero h1 .l1{display:block;color:var(--ink);text-shadow:0 0 40px rgba(139,224,40,.25)}
@@ -106,7 +126,7 @@ section{padding-block:clamp(56px,9vw,110px)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px}
 .chip{font:700 .78rem/1 var(--mono);letter-spacing:.06em;padding:9px 12px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:rgba(10,12,15,.55);backdrop-filter:blur(4px)}
 .chip b{color:var(--green)}
-.hero-board{position:relative;justify-self:end;align-self:center;width:min(112%,560px);margin-right:-4%}
+.hero-board{position:relative;justify-self:end;align-self:end;width:min(100%,430px)}
 .hero-board .rot{position:relative}
 .hero-board img{display:block;width:100%;height:auto;filter:drop-shadow(0 26px 40px rgba(0,0,0,.75)) drop-shadow(0 0 50px rgba(255,111,160,.16))}
 .hero-board .silk{position:absolute;left:52%;top:6.9%;font:italic 900 clamp(.7rem,2vw,1.3rem)/1 var(--display);color:#f3f5f2;letter-spacing:.03em;text-transform:uppercase;white-space:nowrap}
@@ -287,7 +307,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
   .plates{grid-template-columns:1fr 1fr}
   .steps{grid-template-columns:1fr}
   .hero{padding-block:90px 48px;min-height:0}
-  .hero-bg{background-position:50% 20%}
+  .hero{padding-top:74vw}.hero-bg{background:url(hero-slash-phone.webp) 50% 0/100% auto no-repeat}.hero::after{background:linear-gradient(180deg,rgba(10,12,15,.35) 0,rgba(10,12,15,0) 18vw,rgba(10,12,15,0) 58vw,var(--bg) 80vw)}
   .logo small{display:none}
   .log li{grid-template-columns:1fr}
   .log .d{grid-row:auto}
@@ -314,7 +334,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
 </nav>
 
 <header class="hero" id="top">
-  <div class="hero-bg" role="img" aria-label="A small black semi truck on a garage floor with bright headlights and blue underglow"></div>
+  <div class="hero-bg" role="img" aria-label="Dan's Traxxas Slash at night in red, white and blue, with headlights on and green underglow"></div>
   <div class="wrap">
     <div>
       <p class="eyebrow">Plug-in brain for 1/10 RC cars · First run now open</p>
@@ -325,7 +345,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
         <a class="btn ghost" href="#tour">See how it works</a>
       </div>
       <div class="chips">
-        <span class="chip"><b>2.40</b> × 2.40 in</span>
+        <span class="chip"><b>3.00</b> × 1.97 in</span>
         <span class="chip"><b>2S–4S</b> LiPo</span>
         <span class="chip"><b>6-axis</b> gyro</span>
         <span class="chip"><b>12</b> LEDs in Founder kit</span>
@@ -333,7 +353,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
       </div>
     </div>
     <div class="hero-board">
-      <div class="rot"><img src="board3d.webp" width="1200" height="752" alt="3D view of the Pit Brain Pro Stock board: yellow XT30 battery plug, two 3-pin light plugs, 6-pin RC harness and 5-pin balance plugs, USB-C, small sensor plugs and the ESP32 Wi-Fi module"></div>
+      <div class="rot"><img src="board3d-50.webp" width="1400" height="748" alt="3D view of the Pit Brain Pro Stock board: harness, balance and two light plugs along the back edge, yellow XT30 battery plug on the right, USB-C and two small sensor plugs on the left, and the ESP32 Wi-Fi module"></div>
       <span class="tag">Only 3 Founder spots</span>
     </div>
   </div>
@@ -345,6 +365,21 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
 </div></div>
 
 <main>
+<section class="slash" id="slash">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow">On our test truck</p>
+      <h2>Dan's Slash after dark</h2>
+      <p>Headlights, amber corners, four tail lights and underglow, all run by an earlier Pit Brain board and set from a phone.</p>
+    </div>
+    <div class="slash-row">
+      <figure><img src="slash-front.webp" width="1100" height="1467" alt="Front of Dan's red, white and blue Traxxas Slash on grass at night with white headlights and blue underglow"></figure>
+      <figure><img src="slash-rear.webp" width="1600" height="1200" alt="Back of Dan's Slash with four red tail lights and green underglow on the concrete"></figure>
+      <figure><img src="slash-top.webp" width="1100" height="1467" alt="Dan's Slash from above with white light in front, blue underglow at the sides and red light behind"></figure>
+    </div>
+  </div>
+</section>
+
 <section class="offer" id="claim">
   <div class="wrap">
     <div class="head">
@@ -648,20 +683,32 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
   </div>
 </section>
 
+<section id="plugs" style="padding-bottom:0">
+  <div class="wrap">
+    <div class="head">
+      <p class="eyebrow">Hook it up</p>
+      <h2>What every plug goes to</h2>
+      <p>The harness, balance and light plugs all sit along one edge, so the wires leave the case together. Nothing to solder.</p>
+    </div>
+    <svg class="plugmap pm-wide" viewBox="0 0 1200 692" role="img" aria-label="Picture of the board with a line from every plug to what it connects to"><image href="board-top-50.webp" x="304" y="56" width="578" height="384.3"/><path d="M434 406V512H195V560" fill="none" stroke="#0a0c0f" stroke-width="8" stroke-linejoin="round"/><path d="M434 406V512H195V560" fill="none" stroke="#8be028" stroke-width="3.500" stroke-linejoin="round"/><path d="M561 398V512H521V560" fill="none" stroke="#0a0c0f" stroke-width="8" stroke-linejoin="round"/><path d="M561 398V512H521V560" fill="none" stroke="#ff6fa0" stroke-width="3.500" stroke-linejoin="round"/><path d="M654 409V512H795V560" fill="none" stroke="#0a0c0f" stroke-width="8" stroke-linejoin="round"/><path d="M654 409V512H795V560" fill="none" stroke="#f3f5f7" stroke-width="3.500" stroke-linejoin="round"/><path d="M720 409V486H1057V560" fill="none" stroke="#0a0c0f" stroke-width="8" stroke-linejoin="round"/><path d="M720 409V486H1057V560" fill="none" stroke="#f3f5f7" stroke-width="3.500" stroke-linejoin="round"/><path d="M850 175H908V255H934" fill="none" stroke="#0a0c0f" stroke-width="8" stroke-linejoin="round"/><path d="M850 175H908V255H934" fill="none" stroke="#ff6fa0" stroke-width="3.500" stroke-linejoin="round"/><path d="M786 85V30H908V99H934" fill="none" stroke="#0a0c0f" stroke-width="8" stroke-linejoin="round"/><path d="M786 85V30H908V99H934" fill="none" stroke="#8be028" stroke-width="3.500" stroke-linejoin="round"/><path d="M334 134H278V99H252" fill="none" stroke="#0a0c0f" stroke-width="8" stroke-linejoin="round"/><path d="M334 134H278V99H252" fill="none" stroke="#8be028" stroke-width="3.500" stroke-linejoin="round"/><path d="M334 188H288V255H252" fill="none" stroke="#0a0c0f" stroke-width="8" stroke-linejoin="round"/><path d="M334 188H288V255H252" fill="none" stroke="#8be028" stroke-width="3.500" stroke-linejoin="round"/><path d="M334 329H278V411H252" fill="none" stroke="#0a0c0f" stroke-width="8" stroke-linejoin="round"/><path d="M334 329H278V411H252" fill="none" stroke="#f3f5f7" stroke-width="3.500" stroke-linejoin="round"/><circle cx="434" cy="406" r="13" fill="#8be028" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="434" y="411">1</text><rect x="20" y="560" width="350" height="118" rx="12" fill="#151a20" stroke="#8be028" stroke-width="1.500"/><circle cx="47" cy="588" r="13" fill="#8be028"/><text class="num" x="47" y="593">1</text><text class="t" x="68" y="595" fill="#8be028">Receiver harness</text><g transform="translate(312 575)" fill="none" stroke="#8be028" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9h11v10H3zM6 9V3M17 7h9v12h-9M21 7V4h4"/><path d="M29 10h9v9h-9zM31 13h5M31 16h5"/></g><text class="g" x="36" y="630">Receiver, steering servo and speed control</text><text class="n" x="36" y="655">One 6-pin plug. Your radio stays where it is.</text><circle cx="561" cy="398" r="13" fill="#ff6fa0" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="561" y="403">2</text><rect x="386" y="560" width="270" height="118" rx="12" fill="#151a20" stroke="#ff6fa0" stroke-width="1.500"/><circle cx="413" cy="588" r="13" fill="#ff6fa0"/><text class="num" x="413" y="593">2</text><text class="t" x="434" y="595" fill="#ff6fa0">Balance</text><g transform="translate(610 575)" fill="none" stroke="#ff6fa0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h20v13H4zM8 6V2M12 6V2M16 6V2M20 6V2"/></g><text class="g" x="402" y="630">Battery's white balance plug</text><text class="n" x="402" y="655">2S and 3S use a short adapter.</text><circle cx="654" cy="409" r="13" fill="#f3f5f7" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="654" y="414">3</text><rect x="672" y="560" width="246" height="118" rx="12" fill="#151a20" stroke="#f3f5f7" stroke-width="1.500"/><circle cx="699" cy="588" r="13" fill="#f3f5f7"/><text class="num" x="699" y="593">3</text><text class="t" x="720" y="595" fill="#f3f5f7">Light 1</text><g transform="translate(872 575)" fill="none" stroke="#f3f5f7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M12 4a8 8 0 100 15h4V4zM20 6h7M20 11.500h8M20 17h7"/></g><text class="g" x="688" y="630">Front and rear lights</text><text class="n" x="688" y="655">Headlights, tail, brake.</text><circle cx="720" cy="409" r="13" fill="#f3f5f7" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="720" y="414">4</text><rect x="934" y="560" width="246" height="118" rx="12" fill="#151a20" stroke="#f3f5f7" stroke-width="1.500"/><circle cx="961" cy="588" r="13" fill="#f3f5f7"/><text class="num" x="961" y="593">4</text><text class="t" x="982" y="595" fill="#f3f5f7">Light 2</text><g transform="translate(1134 575)" fill="none" stroke="#f3f5f7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 10l4-6h12l4 6v4H4z"/><path d="M6 19h2M13 19h2M20 19h2"/></g><text class="g" x="950" y="630">Underglow</text><text class="n" x="950" y="655">Any color you pick.</text><circle cx="850" cy="175" r="13" fill="#ff6fa0" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="850" y="180">5</text><rect x="934" y="196" width="246" height="118" rx="12" fill="#151a20" stroke="#ff6fa0" stroke-width="1.500"/><circle cx="961" cy="224" r="13" fill="#ff6fa0"/><text class="num" x="961" y="229">5</text><text class="t" x="982" y="231" fill="#ff6fa0">Battery</text><g transform="translate(1134 211)" fill="none" stroke="#ff6fa0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5h20v13H3zM23 9h3v5h-3M8 11.500h4M10 9.500v4M16 11.500h4"/></g><text class="g" x="950" y="266">Your 2S to 4S LiPo</text><text class="n" x="950" y="291">XT30 plug. Powers the board.</text><circle cx="786" cy="85" r="13" fill="#8be028" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="786" y="90">6</text><rect x="934" y="40" width="246" height="118" rx="12" fill="#151a20" stroke="#8be028" stroke-width="1.500"/><circle cx="961" cy="68" r="13" fill="#8be028"/><text class="num" x="961" y="73">6</text><text class="t" x="982" y="75" fill="#8be028">Add-ons</text><g transform="translate(1134 55)" fill="none" stroke="#8be028" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M14 3v17M5.500 11.500h17"/><circle cx="14" cy="11.500" r="9"/></g><text class="g" x="950" y="110">Extra sensors later</text><text class="n" x="950" y="135">4-pin I2C plug.</text><circle cx="334" cy="134" r="13" fill="#8be028" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="334" y="139">7</text><rect x="20" y="40" width="232" height="118" rx="12" fill="#151a20" stroke="#8be028" stroke-width="1.500"/><circle cx="47" cy="68" r="13" fill="#8be028"/><text class="num" x="47" y="73">7</text><text class="t" x="68" y="75" fill="#8be028">Water</text><g transform="translate(206 55)" fill="none" stroke="#8be028" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M14 2c4 6 7 8 7 12a7 7 0 01-14 0c0-4 3-6 7-12z"/></g><text class="g" x="36" y="110">Water sensor</text><text class="n" x="36" y="135">Optional, not in the kit.</text><circle cx="334" cy="188" r="13" fill="#8be028" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="334" y="193">8</text><rect x="20" y="196" width="232" height="118" rx="12" fill="#151a20" stroke="#8be028" stroke-width="1.500"/><circle cx="47" cy="224" r="13" fill="#8be028"/><text class="num" x="47" y="229">8</text><text class="t" x="68" y="231" fill="#8be028">Speed</text><g transform="translate(206 211)" fill="none" stroke="#8be028" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M4 18a10 10 0 1120 0M14 18l5-7"/></g><text class="g" x="36" y="266">Wheel speed sensor</text><text class="n" x="36" y="291">Optional, not in the kit.</text><circle cx="334" cy="329" r="13" fill="#f3f5f7" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="334" y="334">9</text><rect x="20" y="352" width="232" height="118" rx="12" fill="#151a20" stroke="#f3f5f7" stroke-width="1.500"/><circle cx="47" cy="380" r="13" fill="#f3f5f7"/><text class="num" x="47" y="385">9</text><text class="t" x="68" y="387" fill="#f3f5f7">USB-C</text><g transform="translate(206 367)" fill="none" stroke="#f3f5f7" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M5 4h18v11H5zM2 19h24"/></g><text class="g" x="36" y="422">Your computer</text><text class="n" x="36" y="447">For setup and repair.</text></svg>
+    <div class="pm-small"><svg class="plugmap" viewBox="0 0 390 259" role="img" aria-label="The board with every plug numbered"><image href="board-top-50.webp" width="390" height="259.3"/><circle cx="88" cy="236" r="12.500" fill="#8be028" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="88" y="241">1</text><circle cx="174" cy="231" r="12.500" fill="#ff6fa0" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="174" y="236">2</text><circle cx="236" cy="238" r="12.500" fill="#f3f5f7" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="236" y="243">3</text><circle cx="281" cy="238" r="12.500" fill="#f3f5f7" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="281" y="243">4</text><circle cx="368" cy="80" r="12.500" fill="#ff6fa0" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="368" y="85">5</text><circle cx="325" cy="19" r="12.500" fill="#8be028" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="325" y="24">6</text><circle cx="20" cy="53" r="12.500" fill="#8be028" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="20" y="58">7</text><circle cx="20" cy="89" r="12.500" fill="#8be028" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="20" y="94">8</text><circle cx="20" cy="185" r="12.500" fill="#f3f5f7" stroke="#0a0c0f" stroke-width="3"/><text class="num" x="20" y="190">9</text></svg><ul class="pluglist"><li><i style="background:#8be028">1</i><div><b style="color:#8be028">Receiver harness</b><span>Receiver, steering servo and speed control</span><small>One 6-pin plug. Your radio stays where it is.</small></div></li><li><i style="background:#ff6fa0">2</i><div><b style="color:#ff6fa0">Balance</b><span>Battery's white balance plug</span><small>2S and 3S use a short adapter.</small></div></li><li><i style="background:#f3f5f7">3</i><div><b style="color:#f3f5f7">Light 1</b><span>Front and rear lights</span><small>Headlights, tail, brake.</small></div></li><li><i style="background:#f3f5f7">4</i><div><b style="color:#f3f5f7">Light 2</b><span>Underglow</span><small>Any color you pick.</small></div></li><li><i style="background:#ff6fa0">5</i><div><b style="color:#ff6fa0">Battery</b><span>Your 2S to 4S LiPo</span><small>XT30 plug. Powers the board.</small></div></li><li><i style="background:#8be028">6</i><div><b style="color:#8be028">Add-ons</b><span>Extra sensors later</span><small>4-pin I2C plug.</small></div></li><li><i style="background:#8be028">7</i><div><b style="color:#8be028">Water</b><span>Water sensor</span><small>Optional, not in the kit.</small></div></li><li><i style="background:#8be028">8</i><div><b style="color:#8be028">Speed</b><span>Wheel speed sensor</span><small>Optional, not in the kit.</small></div></li><li><i style="background:#f3f5f7">9</i><div><b style="color:#f3f5f7">USB-C</b><span>Your computer</span><small>For setup and repair.</small></div></li></ul></div>
+  </div>
+</section>
+
 <section>
   <div class="wrap two">
     <div>
       <div class="head"><p class="eyebrow">Specs</p><h2>The board</h2></div>
-      <figure class="topview"><img src="board-top.webp" width="1000" height="993" loading="lazy" alt="Pit Brain Pro Stock board seen straight down: yellow XT30 battery plug and two 3-pin light plugs on the right, 6-pin harness and 5-pin balance plugs along the bottom, USB-C and two small sensor plugs on the left, 4-pin plug at the top"><figcaption>Straight down. Battery and light plugs on the right, harness and balance plugs along the bottom, USB-C and sensor plugs on the left.</figcaption></figure>
+      <figure class="topview"><img src="board3d-50.webp" width="1400" height="748" loading="lazy" alt="Pit Brain Pro Stock board in 3D"><figcaption>3D drawing made from the files the factory will build from. Real photos go here when the boards arrive.</figcaption></figure>
       <div class="tablebox"><table>
-        <tr><th>Size</th><td>2.40 × 2.40 in, 4-layer, factory assembled</td></tr>
+        <tr><th>Size</th><td>3.00 × 1.97 in (76 × 50 mm), 4-layer, factory assembled</td></tr>
         <tr><th>Brain</th><td>ESP32-WROOM-32E Wi-Fi module (FCC-certified module)</td></tr>
         <tr><th>Gyro</th><td>6-axis accelerometer and gyro</td></tr>
         <tr><th>Battery</th><td>2S to 4S LiPo, XT30 power in, 4S balance plug</td></tr>
         <tr><th>Cell sensing</th><td>Every cell, 16-bit reading</td></tr>
-        <tr><th>Radio side</th><td>Steering and throttle in/out, one 6-pin plug</td></tr>
+        <tr><th>Radio side</th><td>Steering and throttle in and out, one 6-pin plug</td></tr>
         <tr><th>Lights</th><td>2 outputs, own power switch and fuse</td></tr>
-        <tr><th>Also</th><td>USB-C, RGB status light, buzzer, MODE button</td></tr>
+        <tr><th>Also</th><td>USB-C, RGB status light, RESET and MODE buttons, plugs for water, speed and add-on sensors</td></tr>
         <tr><th>Updates</th><td>Over Wi-Fi from the phone page</td></tr>
       </table></div>
     </div>
@@ -689,7 +736,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
     <div class="head">
       <p class="eyebrow">Founder kit · included</p>
       <h2>A 3D-printed case, made for your car</h2>
-      <p class="sub">All three Founder boards come with a case we design and print in our shop, sized to your car and the new 2.40 in board. This is the one we built for Dan's car: tough black PETG with honeycomb walls, a hinged lid with pin locks, a clear window over the lights-on light, and soft TPU seals on the lid, the USB port and the wire hole.</p>
+      <p class="sub">All three Founder boards come with a case we design and print in our shop, sized to your car and the new 3.00 × 1.97 in board. This is the one we built for Dan's car: tough black PETG with honeycomb walls, a hinged lid with pin locks, a clear window over the lights-on light, and soft TPU seals on the lid, the USB port and the wire hole.</p>
     </div>
     <div class="casegrid">
       <figure><img src="case-a.webp" width="1100" height="909" loading="lazy" alt="Black 3D-printed electronics case with honeycomb sides, hinged lid with engraved name and truck, round clear window and an orange rubber wire seal"><figcaption>Hinged lid with your own engraving and a clear light window</figcaption></figure>
@@ -733,7 +780,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
     <div>
       <div class="head"><p class="eyebrow">Progress</p><h2>Where the first run is</h2></div>
       <ol class="log">
-        <li class="ok"><span class="d">Nov 28, 2026</span><b>Board design finished</b><span>Factory files checked and ready to order.</span></li>
+        <li class="ok"><span class="d">Nov 28, 2026</span><b>First board design finished</b><span>2.40 × 2.40 in.</span></li>
+        <li class="ok"><span class="d">Dec 25, 2026</span><b>Smaller board finished</b><span>Now 1.97 in front to back, with the car plugs along one edge. Every connection checked again.</span></li>
         <li class="cur"><span class="d">Now</span><b>Founder spots open</b><span>3 spots. Donations open for the line.</span></li>
         <li><span class="d">Next</span><b>Order placed</b><span>5 boards, fully assembled.</span></li>
         <li><span class="d">Later</span><b>Boards arrive</b><span>Photos posted here.</span></li>

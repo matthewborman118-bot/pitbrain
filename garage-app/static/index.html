@@ -17,8 +17,8 @@
 <style>
 :root{
   --bg:#0d110f; --card:#171d1a; --card2:#202824; --card3:#28312c; --line:rgba(255,255,255,.07); --nav:rgba(13,17,15,.92);
-  --text:#eef2ee; --muted:#8e9a93; --soft:#b9c3bc; --accent:#ff8a4c; --accent2:#ffb07f; --accent-dk:#2a1b12;
-  --accent-line:#5a3420; --good:#3ccf7a; --good-dk:#14281c; --good-line:#2e6b46; --gold:#ffcc66; --gold-dk:#2a2412; --gold-line:#6b5a2e;
+  --text:#eef2ee; --muted:#8e9a93; --soft:#b9c3bc; --accent:#8be028; --accent2:#b5ee74; --accent-dk:#1a2610; --pink:#ff6fa0;
+  --accent-line:#3f6118; --good:#8be028; --good-dk:#1a2610; --good-line:#3f6118; --gold:#ffcc66; --gold-dk:#2a2412; --gold-line:#6b5a2e;
   --danger:#ff6b6b; --radius:18px;
   --head:"Chakra Petch","Arial Narrow",system-ui,sans-serif;
 }
@@ -36,13 +36,16 @@ header.top{position:sticky;top:0;z-index:5;background:var(--nav);backdrop-filter
 header.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:40px}
 .brand{display:flex;align-items:center;gap:9px;font-family:var(--head);font-weight:700;font-size:19px;letter-spacing:.04em;color:var(--text)}
 .brand span{color:var(--accent)}
+.brand img{display:block;height:34px;width:auto}
+.biglogo{display:flex;flex-direction:column;align-items:center;gap:8px;font-family:var(--head);font-weight:700;font-size:26px;letter-spacing:.32em;color:var(--accent)}
+.biglogo span{margin-right:-.32em}
 .backbtn{display:flex;align-items:center;gap:6px;color:var(--text);font-weight:600;font-size:15px;background:none;border:0;padding:6px 4px 6px 0}
 h1,h2,h3{font-family:var(--head);margin:0;letter-spacing:.01em}
 h2{font-size:24px}
 .section-title{display:flex;align-items:baseline;justify-content:space-between;margin:20px 2px 10px}
 .section-title h3{font-size:17px}
 .section-title a,.section-title button{font-size:13px;font-weight:600;background:none;border:0;color:var(--accent);padding:4px 0}
-.btn{height:46px;padding:0 18px;border-radius:14px;border:0;background:var(--accent);color:#1a0f08;font-weight:700;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:transform .08s,opacity .15s}
+.btn{height:46px;padding:0 18px;border-radius:14px;border:0;background:var(--accent);color:#10190a;font-weight:700;font-size:15px;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:transform .08s,opacity .15s}
 .btn:active{transform:scale(.97)}
 .btn.ghost{background:var(--card2);color:var(--text)}
 .btn.danger{background:transparent;color:var(--danger);border:1px solid rgba(255,107,107,.35)}
@@ -55,7 +58,7 @@ h2{font-size:24px}
 .chip.on{background:var(--text);color:#0d110f;border-color:var(--text)}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border-radius:14px;padding:4px;gap:4px;margin-bottom:12px;border:1px solid var(--line)}
 .seg button{border:0;background:none;color:var(--soft);padding:10px 4px;border-radius:10px;font-size:13px;font-weight:600}
-.seg button.on{background:var(--accent);color:#1a0f08;font-weight:700}
+.seg button.on{background:var(--accent);color:#10190a;font-weight:700}
 .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px;display:flex;flex-direction:column;gap:12px;margin-bottom:14px}
 .row{display:flex;align-items:center;gap:10px}
 .grow{flex:1 1 auto;min-width:0}
@@ -72,11 +75,11 @@ a.who{color:var(--text);font-weight:600}
 .drivetime .dt-num{font-family:"Chakra Petch",sans-serif;font-size:24px;font-weight:700;line-height:1.1;color:var(--text)}
 .badge.good{color:var(--good);background:var(--good-dk)}
 .badge.plain{color:var(--muted);background:var(--card2)}
-.badge.hot{color:#1a0f08;background:var(--accent)}
+.badge.hot{color:#10190a;background:var(--accent)}
 .badge.founder{color:var(--gold);background:var(--gold-dk);border:1px solid var(--gold-line)}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--good);display:inline-block}
 .stat{background:var(--card2);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden}
-.stat.hl{background:linear-gradient(135deg,#2c1b10,#1d1612);border:1px solid var(--accent-line)}
+.stat.hl{background:linear-gradient(135deg,#1d2c10,#161d12);border:1px solid var(--accent-line)}
 .stat.gold{background:linear-gradient(135deg,#33290f,#1f1b10);border:1px solid var(--gold-line)}
 .stat.gold .label{color:var(--gold)}
 .stat .carthumb{position:absolute;right:12px;top:12px;width:64px;height:64px;border-radius:14px;object-fit:cover;box-shadow:0 0 0 2px rgba(255,255,255,.08)}
@@ -104,18 +107,18 @@ a.who{color:var(--text);font-weight:600}
 .field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
 .field label{font-size:12px;color:var(--soft);letter-spacing:.06em;text-transform:uppercase;font-weight:600}
 .field input,.field select,.field textarea,.input{min-height:48px;border-radius:12px;border:1px solid var(--line);background:#0a0e0c;padding:11px 13px;font-size:16px;width:100%}
-.field input:focus,.field select:focus,.field textarea:focus,.input:focus{border-color:var(--accent-line);outline:none;box-shadow:0 0 0 3px rgba(255,138,76,.15)}
+.field input:focus,.field select:focus,.field textarea:focus,.input:focus{border-color:var(--accent-line);outline:none;box-shadow:0 0 0 3px rgba(139,224,40,.15)}
 .field textarea{min-height:96px;resize:vertical}
 .field input[type=file]{padding:8px;color:var(--muted);font-size:14px}
-.led-sw{width:22px;height:22px;accent-color:var(--accent,#ff7a1a)}
-.led-range{flex:1;accent-color:var(--accent,#ff7a1a)}
+.led-sw{width:22px;height:22px;accent-color:var(--accent,#8be028)}
+.led-range{flex:1;accent-color:var(--accent,#8be028)}
 input[type=file]::file-selector-button{border:0;border-radius:10px;background:var(--card3);color:var(--text);font-weight:600;padding:9px 14px;margin-right:12px}
 .field .hint{font-size:12px;color:var(--muted)}
 .note{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;gap:12px;align-items:flex-start;font-size:13px;color:var(--soft);margin-bottom:14px;line-height:1.5}
 .warm{background:var(--accent-dk);border-color:var(--accent-line)}
 .podium{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:end;margin-bottom:12px}
 .podium>a{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 6px 12px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0;color:var(--text)}
-.podium>a.first{background:linear-gradient(180deg,#22392a,#17211b);border-color:var(--good-line);padding:20px 6px 14px}
+.podium>a.first{background:linear-gradient(180deg,#263a17,#1a2214);border-color:var(--good-line);padding:20px 6px 14px}
 .podium .place{font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.08em}
 .podium .first .place{color:var(--good)}
 .podium .who{font-weight:600;font-size:13px;overflow-wrap:anywhere}
@@ -140,7 +143,7 @@ nav.tabs .pill{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;hei
 .leaders{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(156px,1fr);gap:10px;overflow-x:auto;margin-bottom:14px;scrollbar-width:none}
 .lead{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:13px;display:flex;flex-direction:column;gap:3px;color:var(--text)}
 .lead .label{display:flex;align-items:center;gap:5px}
-.syncbar{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));z-index:40;background:#17301f;border:1px solid var(--good-line);color:var(--text);padding:12px 18px;border-radius:14px;font-weight:600;font-size:14px;max-width:92vw;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.4);animation:fade .2s}
+.syncbar{position:fixed;left:50%;transform:translateX(-50%);top:calc(12px + env(safe-area-inset-top));z-index:40;background:#1f2f12;border:1px solid var(--good-line);color:var(--text);padding:12px 18px;border-radius:14px;font-weight:600;font-size:14px;max-width:92vw;text-align:center;box-shadow:0 8px 30px rgba(0,0,0,.4);animation:fade .2s}
 .empty{text-align:center;color:var(--muted);padding:44px 16px;font-size:14px;display:flex;flex-direction:column;align-items:center;gap:10px;line-height:1.5}
 .empty .ico{width:56px;height:56px;border-radius:18px;background:var(--card);display:flex;align-items:center;justify-content:center;color:var(--soft)}
 .comments{display:flex;flex-direction:column;gap:10px;border-top:1px solid var(--line);padding-top:12px}
@@ -151,13 +154,13 @@ nav.tabs .pill{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;hei
 .mt{margin-top:12px}
 .hide{display:none!important}
 .signin{max-width:420px;margin:0 auto;padding:calc(56px + env(safe-area-inset-top)) 22px 40px;display:flex;flex-direction:column;gap:18px}
-.signin .hero{border-radius:24px;padding:26px 22px;background:radial-gradient(circle at 85% 0%,rgba(255,138,76,.25),transparent 60%),var(--card);border:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+.signin .hero{border-radius:24px;padding:26px 22px;background:radial-gradient(circle at 85% 0%,rgba(139,224,40,.25),transparent 60%),var(--card);border:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
 .code{font-family:var(--head);font-size:26px;letter-spacing:.14em;font-weight:700}
 .skel{background:linear-gradient(90deg,var(--card) 0%,var(--card2) 50%,var(--card) 100%);background-size:200% 100%;animation:shimmer 1.2s infinite;border-radius:var(--radius);margin-bottom:14px;border:1px solid var(--line)}
 @keyframes shimmer{to{background-position:-200% 0}}
 /* profile */
 .profile{padding:0;overflow:hidden;gap:0}
-.profile .banner{height:96px;background:radial-gradient(circle at 20% 120%,rgba(255,138,76,.55),transparent 55%),radial-gradient(circle at 90% -20%,rgba(60,207,122,.35),transparent 55%),#1c2420}
+.profile .banner{height:96px;background:radial-gradient(circle at 20% 120%,rgba(139,224,40,.55),transparent 55%),radial-gradient(circle at 90% -20%,rgba(255,111,160,.35),transparent 55%),#1c2420}
 .profile .body{padding:0 18px 18px;margin-top:-42px;display:flex;flex-direction:column;gap:10px}
 .profile h2{font-size:26px}
 .profile .bio{font-size:14px;color:var(--soft);white-space:pre-wrap;line-height:1.5}
@@ -172,7 +175,7 @@ nav.tabs .pill{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;hei
 .chatlog{display:flex;flex-direction:column;gap:4px;padding:6px 0 calc(90px + env(safe-area-inset-bottom))}
 .msg{max-width:78%;padding:9px 13px;border-radius:18px;font-size:15px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.them{align-self:flex-start;background:var(--card2);border-bottom-left-radius:6px}
-.msg.mine{align-self:flex-end;background:var(--accent);color:#1a0f08;border-bottom-right-radius:6px}
+.msg.mine{align-self:flex-end;background:var(--accent);color:#10190a;border-bottom-right-radius:6px}
 .msg + .msg.them,.msg + .msg.mine{margin-top:0}
 .daysep{align-self:center;font-size:11px;color:var(--muted);margin:12px 0 6px;font-weight:600;letter-spacing:.05em;text-transform:uppercase}
 .msgtime{font-size:11px;color:var(--muted);margin:0 6px 6px}
@@ -180,7 +183,7 @@ nav.tabs .pill{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;hei
 .chatbar{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--nav);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-top:1px solid var(--line);padding:10px 0 calc(10px + env(safe-area-inset-bottom))}
 .chatbar .wrap{display:flex;gap:8px;align-items:flex-end}
 .chatbar textarea{flex:1;min-width:0;min-height:44px;max-height:140px;border-radius:22px;border:1px solid var(--line);background:#0a0e0c;padding:11px 16px;font-size:16px;resize:none;line-height:1.3}
-.sendbtn{width:44px;height:44px;border-radius:50%;border:0;background:var(--accent);color:#1a0f08;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+.sendbtn{width:44px;height:44px;border-radius:50%;border:0;background:var(--accent);color:#10190a;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
 .sendbtn:disabled{opacity:.4}
 .bell{position:relative;width:44px;height:40px;display:flex;align-items:center;justify-content:center;color:var(--soft)}
 .pill{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--danger);color:#1a0505;font-size:10.5px;font-weight:700;display:flex;align-items:center;justify-content:center}
@@ -210,7 +213,7 @@ button.plain{background:none;border:0;padding:0;width:100%;display:flex;align-it
 .shelf button{background:none;border:0;padding:0;display:flex;flex-direction:column;align-items:center;color:var(--soft);font-size:11px;gap:0}
 .shelf svg{width:86px;height:auto}
 .rar{font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:6px}
-.rar.Common{background:#2a2016;color:#e0a77a}.rar.Rare{background:#122436;color:#7fc4ff}.rar.Epic{background:#2c2410;color:#ffcc66}.rar.Legendary{background:#241338;color:#c9a2ff}
+.rar.Common{background:#2a2016;color:#e0a77a}.rar.Rare{background:#122436;color:#7fc4ff}.rar.Epic{background:#2c2410;color:#ffcc66}.rar.Legendary{background:#33141f;color:#ff9dbf}
 .celebrate{position:fixed;inset:0;z-index:50;background:radial-gradient(circle at 50% 40%,rgba(255,204,102,.28),rgba(5,7,6,.97) 62%);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;text-align:center;animation:fade .25s}
 .celebrate svg{width:220px;height:auto;animation:pop .6s cubic-bezier(.2,1.4,.4,1)}
 @keyframes pop{from{transform:scale(.4) rotate(-12deg);opacity:0}}
@@ -245,18 +248,17 @@ function h(tag, attrs, ...kids) {
 const svg = (s) => h("span", { html: s, "aria-hidden": "true", style: "display:inline-flex" });
 const I = (d, size = 22, sw = 2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
 const ICON = {
-  logo: '<svg width="28" height="28" viewBox="0 0 30 30"><circle cx="15" cy="15" r="13" fill="none" stroke="#ff8a4c" stroke-width="2.5"/><circle cx="15" cy="15" r="4" fill="#ff8a4c"/><path d="M15 2v6M15 22v6M2 15h6M22 15h6" stroke="#ff8a4c" stroke-width="2.5"/></svg>',
   feed: I('<path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>'),
   car: I('<path d="M3 14l2-5h14l2 5v4H3z"/><circle cx="7.5" cy="18" r="1.8"/><circle cx="16.5" cy="18" r="1.8"/>'),
   ranks: I('<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>'),
   inbox: I('<path d="M4 5h16v11H9l-5 4z"/>'),
   me: I('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>'),
   heart: I('<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>', 18),
-  heartOn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="#ff8a4c" stroke="#ff8a4c" stroke-width="2"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
+  heartOn: '<svg width="18" height="18" viewBox="0 0 24 24" fill="#ff6fa0" stroke="#ff6fa0" stroke-width="2"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>',
   chat: I('<path d="M4 5h16v11H9l-5 4z"/>', 18),
   shield: I('<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>', 22),
   photo: I('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-8 8"/>'),
-  play: '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#ff8a4c"/></svg>',
+  play: '<svg width="22" height="22" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="#8be028"/></svg>',
   bell: I('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>'),
   back: I('<path d="M15 5l-7 7 7 7"/>', 22, 2.4),
   send: I('<path d="M5 12h13M13 6l6 6-6 6"/>', 20, 2.6),
@@ -322,7 +324,7 @@ function graphSvg(g) {
   const amax = Math.max(50, ...g.a), amin = Math.min(0, ...g.a);
   const pts = g.a.map((a, i) => (g.t[i] / tmax * W).toFixed(1) + " " + (H - 2 - (a - amin) / (amax - amin) * (H - 4)).toFixed(1));
   const y30 = (H - 2 - (30 - amin) / (amax - amin) * (H - 4)).toFixed(1);
-  const s = `<svg width="100%" height="64" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Nose angle during the run"><path d="M0 ${y30} H${W}" stroke="#5b665f" stroke-dasharray="4 4"/><path d="M${pts.join(" L")}" fill="none" stroke="#3ccf7a" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
+  const s = `<svg width="100%" height="64" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Nose angle during the run"><path d="M0 ${y30} H${W}" stroke="#5b665f" stroke-dasharray="4 4"/><path d="M${pts.join(" L")}" fill="none" stroke="#8be028" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>`;
   return h("div", { html: s });
 }
 function sheet(title, build) {
@@ -386,7 +388,7 @@ function shell(active, opts, ...content) {
   content = content.filter(Boolean);
   document.body.classList.toggle("chatting", !!opts.chat);
   const left = opts.back ? h("button", { class: "backbtn", onclick: () => history.length > 1 ? history.back() : (location.hash = opts.back) }, svg(ICON.back), opts.title || "Back")
-    : h("a", { class: "brand", href: "#feed" }, svg(ICON.logo), h("div", {}, "PIT BRAIN ", h("span", {}, "GARAGE")));
+    : h("a", { class: "brand", href: "#feed" }, h("img", { src: "/logo-beside.svg", alt: "Pit Brain", height: 34, width: 109 }), h("span", {}, "GARAGE"));
   const right = opts.right !== undefined ? opts.right : h("div", { class: "row", style: "gap:6px" },
     h("a", { class: "bell", href: "#notes", "aria-label": "Notifications" }, svg(ICON.bell), h("span", { class: "pill" + (NOTES ? "" : " hide"), id: "notesPill" }, NOTES > 9 ? "9+" : String(NOTES))),
     h("a", { href: "#user/" + ME.id, "aria-label": "My profile" }, avatar(ME.name, ME.id, "sm")));
@@ -438,7 +440,7 @@ function viewSignin(mode) {
   document.body.classList.remove("chatting");
   $app.replaceChildren(h("div", { class: "signin" },
     h("div", { class: "hero" },
-      h("div", { class: "brand", style: "font-size:24px" }, svg(ICON.logo), h("div", {}, "PIT BRAIN ", h("span", {}, "GARAGE"))),
+      h("div", { class: "biglogo" }, h("img", { src: "/logo-under.svg", alt: "Pit Brain", width: 210, height: 207 }), h("span", {}, "GARAGE")),
       h("div", { style: "font-size:16px;color:var(--soft);line-height:1.5" }, "Your car's wheelies, drive time and records show up here by themselves. Share builds, chase the leaderboards and message other drivers.")),
     box, h("div", { class: "small center" }, "You stay signed in on this phone.", h("br"), legalLinks())));
 }
@@ -822,7 +824,7 @@ async function viewCar(id) {
           c.last_sync ? updated(c.last_sync) : "first sync")) : null,
       details.length ? h("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, ...details.map(x => h("span", { class: "tag" }, x))) : null,
       synced.length ? h("div", { style: "display:flex;flex-wrap:wrap;gap:6px;align-items:center" },
-        ...synced.map(x => h("span", { class: "tag", style: "background:var(--good-dk);color:#bfeed2" }, x)),
+        ...synced.map(x => h("span", { class: "tag", style: "background:var(--good-dk);color:#d3f5a8" }, x)),
         c.info_synced ? h("span", { class: "small" }, "from the car · " + ago(c.info_synced)) : null) : null,
       c.auto_sync ? h("div", {}, h("span", { class: "badge good" }, svg(ICON.sync), "Auto-sync on")) : null));
   const b = d.best;
@@ -1182,12 +1184,12 @@ async function viewMedals() {
     const fmtV = (c) => c.unit === "min" ? (c.value >= 60 ? (c.value / 60).toFixed(1) + " / " + (c.goal / 60) + " h" : Math.round(c.value) + " / " + (c.goal / 60) + " h") : Math.min(c.value, c.goal) + " / " + c.goal + " " + c.unit;
     parts.push(h("div", { class: "section-title" }, h("h3", {}, "Challenges · " + ch.month.split(" ")[0]), h("span", { class: "small" }, days + (days === 1 ? " day left" : " days left"))),
       h("section", { class: "card", style: "gap:14px" }, ...ch.challenges.map(c => h("div", { class: "row", style: "gap:12px;align-items:center" },
-        h("div", { style: "width:42px;height:42px;border-radius:12px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;" + (c.done ? "background:var(--good-dk);color:var(--good)" : "background:#241338;color:#c9a2ff") },
+        h("div", { style: "width:42px;height:42px;border-radius:12px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;" + (c.done ? "background:var(--good-dk);color:var(--good)" : "background:#33141f;color:#ff9dbf") },
           svg(c.done ? I('<path d="M5 12l5 5 9-10"/>', 22, 3) : I('<path d="M6 21V4M7 4h11l-2 4 2 4H7"/>', 20))),
         h("div", { class: "grow" },
           h("div", { class: "row" }, h("div", { class: "name grow" }, c.title), h("span", { class: "small", style: c.done ? "color:var(--good);font-weight:700" : "" }, c.done ? "Done" : fmtV(c))),
           h("div", { class: "small", style: "margin:2px 0 6px" }, c.how),
-          h("div", { class: "bar", style: "width:100%;height:6px;margin:0" }, h("i", { style: "width:" + Math.min(100, c.value / c.goal * 100).toFixed(0) + "%;" + (c.done ? "background:var(--good)" : "background:#b07cff") }))))),
+          h("div", { class: "bar", style: "width:100%;height:6px;margin:0" }, h("i", { style: "width:" + Math.min(100, c.value / c.goal * 100).toFixed(0) + "%;" + (c.done ? "background:var(--good)" : "background:#ff6fa0") }))))),
         h("div", { class: "small" }, "Finish one and you get the Challenge Finisher medal automatically. New challenges every month.")));
   }
   for (const [g, title, note] of GROUPS) {

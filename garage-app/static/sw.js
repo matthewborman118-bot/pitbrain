@@ -1,8 +1,8 @@
 // Service worker: lets phones install the Garage as an app and shows notifications.
 // Always asks the Garage first; only falls back to the saved page when offline.
-const CACHE = "garage-v3";
+const CACHE = "garage-v4";
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/medals.js", "/icon.svg"])));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/medals.js", "/icon.svg", "/logo-beside.svg", "/logo-under.svg"])));
   self.skipWaiting();
 });
 self.addEventListener("activate", (e) => e.waitUntil(caches.keys()

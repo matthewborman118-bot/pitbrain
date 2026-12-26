@@ -4,6 +4,7 @@ A small phone web app for testers (Matt, Jacob, Dan) that runs on a Raspberry Pi
 and keeps everything on the Pi's USB drive. No cloud, no monthly cost.
 
 - `server.py`: the whole server. Python 3 standard library only, nothing to install.
+- `mailer.py`, `backup.py`: emails and the second backup.
 - `static/`: the phone page (feed, my car, leaderboards, me), icons and app manifest.
 - `install.sh`: for Matt's Pi "networkpi". `./install.sh check` only looks; `./install.sh install`
   installs. No sudo. Data goes in ONE folder on the Media drive (`/srv/storage/media/PitBrainGarage`,
@@ -18,9 +19,26 @@ and keeps everything on the Pi's USB drive. No cloud, no monthly cost.
 - Uploads stop if the Media drive gets under ~12 GB free or the Garage folder passes 5 GB. No video is stored, only links.
 
 ## Sign-in
-Signing in on a new phone or a new link: Me tab > "Get a code", or on the Pi `python3 ~/pit-garage/add-device-code.py Matt`.
-No passwords. The first start prints Matt's admin code (also in `FIRST_INVITE.txt`).
-Matt makes a one-time code for each tester on the Me tab and shares the link.
+- New drivers use a one-time Garage code (Me tab > Invite a driver), then add their email.
+- After that, or on a new phone, they sign in with a 6-digit code sent to that email.
+- "Get a code" on the Me tab signs in another device (works for 24 hours). On the Pi: `python3 ~/pit-garage/add-device-code.py Matt`.
+- Each phone has its own sign-in, so "Sign out" and "Sign out everywhere" really end it.
+- The first start prints Matt's admin code (also in `FIRST_INVITE.txt`).
+
+## Settings (environment of the service)
+| Name | What it does |
+|---|---|
+| `GARAGE_PUBLIC_URL` | The address cars and emails use, e.g. `https://garage.example.com` |
+| `GARAGE_SMTP_HOST`, `_PORT`, `_USER`, `GARAGE_SMTP_PASS_FILE`, `GARAGE_MAIL_FROM` | Email. The password lives in its own file. Without these, email sign-in is hidden |
+| `GARAGE_SUPPORT_EMAIL` | Gets an alert for each support request |
+| `GARAGE_BACKUP2` | An existing folder on ANOTHER drive: daily copy of the database and photos |
+
+## Second backup
+    python3 backup.py check BACKUP_FOLDER                # practice restore, changes nothing
+    python3 backup.py restore BACKUP_FOLDER NEW_FOLDER   # then start the server with GARAGE_DATA=NEW_FOLDER
+
+## Tests
+    python3 test_garage.py      # throwaway folder, made-up drivers, a few seconds
 
 ## Handy commands on the Pi
     systemctl --user status pit-garage      # is it running?

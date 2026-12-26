@@ -43,9 +43,9 @@ if [ "$MODE" != install ]; then echo; echo "CHECK DONE - nothing was changed."; 
 
 echo "== 5. Install =="
 mkdir -p "$DATA" "$APP"
-cp "$SRC/server.py" "$APP/server.py"
+cp "$SRC/server.py" "$SRC/mailer.py" "$SRC/backup.py" "$APP/"
 rm -rf "$APP/static"; cp -r "$SRC/static" "$APP/static"
-( cd "$SRC" && sha256sum server.py static/* ) > /tmp/garage-src.sha
+( cd "$SRC" && sha256sum server.py mailer.py backup.py static/* ) > /tmp/garage-src.sha
 ( cd "$APP" && sha256sum -c /tmp/garage-src.sha --quiet ) && echo "Copy verified"
 mkdir -p "$HOME/.config/systemd/user"
 cat > "$HOME/.config/systemd/user/pit-garage.service" <<UNIT

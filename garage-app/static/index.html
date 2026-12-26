@@ -211,7 +211,7 @@ nav.tabs .pill{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;hei
 <script>
 "use strict";
 const $app = document.getElementById("app");
-let ME = null, KINDS = {}, UNREAD = 0;
+let ME = null, KINDS = {}, UNREAD = 0, SUPPORT = 0, EMAIL_ON = false;
 const COLORS = ["#2f8a55","#b4532a","#3a6bb8","#8b46a0","#a08a28","#2a8a8b","#b53a5c"];
 
 // ---------- tiny helpers ----------
@@ -364,10 +364,12 @@ function navBar(active) {
   return h("nav", { class: "tabs" }, h("div", { class: "in" },
     ...[["feed", "Home", ICON.feed], ["ranks", "Trophies", ICON.ranks], ["inbox", "Messages", ICON.inbox], ["car", "My cars", ICON.car], ["me", "Me", ICON.me]]
       .map(([k, l, ic]) => h("a", { href: "#" + k, class: active === k ? "on" : "", "aria-current": active === k ? "page" : null },
-        svg(ic), l, k === "inbox" ? h("span", { class: "pill" + (UNREAD ? "" : " hide"), id: "unreadPill" }, String(UNREAD)) : null))));
+        svg(ic), l, k === "inbox" ? h("span", { class: "pill" + (UNREAD ? "" : " hide"), id: "unreadPill" }, String(UNREAD))
+          : k === "me" ? h("span", { class: "pill" + (SUPPORT ? "" : " hide"), id: "supportPill" }, String(SUPPORT)) : null))));
 }
 function shell(active, opts, ...content) {
   if (opts && opts.nodeType || opts == null) { if (opts) content.unshift(opts); opts = {}; }
+  content = content.filter(Boolean);
   document.body.classList.toggle("chatting", !!opts.chat);
   const left = opts.back ? h("button", { class: "backbtn", onclick: () => history.length > 1 ? history.back() : (location.hash = opts.back) }, svg(ICON.back), opts.title || "Back")
     : h("a", { class: "brand", href: "#feed" }, svg(ICON.logo), h("div", {}, "PIT BRAIN ", h("span", {}, "GARAGE")));
@@ -383,33 +385,79 @@ function setUnread(n) {
   const p = document.getElementById("unreadPill");
   if (p) { p.textContent = n > 9 ? "9+" : String(n); p.classList.toggle("hide", !n); }
 }
+function setSupport(n) {
+  SUPPORT = n;
+  const p = document.getElementById("supportPill");
+  if (p) { p.textContent = n > 9 ? "9+" : String(n); p.classList.toggle("hide", !n); }
+}
 async function pollUnread() {
   if (!ME || document.hidden) return;
-  try { setUnread((await api("/unread")).unread); } catch (e) {}
+  try { const d = await api("/unread"); setUnread(d.unread); setSupport(d.support || 0); } catch (e) {}
 }
 
 // ---------- sign in ----------
-function viewSignin() {
+function viewSignin(mode) {
   const m = location.pathname.match(/^\/join\/([A-Za-z0-9\-]+)/);
-  const code = h("input", { value: m ? m[1].toUpperCase() : "", placeholder: "ABC-123", autocapitalize: "characters", autocomplete: "one-time-code", class: "code" });
-  const name = h("input", { placeholder: "Your first name", autocomplete: "given-name", maxlength: 30 });
-  const go = h("button", { class: "btn wide", onclick: async () => {
-    go.disabled = true; go.textContent = "Opening the garage…";
-    try {
-      await api("/join", { method: "POST", json: { code: code.value, name: name.value } });
-      history.replaceState(null, "", "/#feed");
-      await boot();
-    } catch (e) { toast(e.message); go.disabled = false; go.textContent = "Get in"; }
-  } }, "Get in");
+  mode = mode || (m || !EMAIL_ON ? "code" : "email");
+  const box = h("div", {});
+  const enter = async () => { history.replaceState(null, "", "/"); await boot(); };
+  if (mode === "code") {
+    const code = h("input", { value: m ? m[1].toUpperCase() : "", placeholder: "ABC-123", autocapitalize: "characters", autocomplete: "off", class: "code" });
+    const name = h("input", { placeholder: "Your first name", autocomplete: "given-name", maxlength: 30 });
+    const go = h("button", { class: "btn wide", onclick: async () => {
+      go.disabled = true; go.textContent = "Opening the garage…";
+      try { await api("/join", { method: "POST", json: { code: code.value, name: name.value } }); await enter(); }
+      catch (e) { toast(e.message); go.disabled = false; go.textContent = "Get in"; }
+    } }, "Get in");
+    box.append(field("Garage code", code, "It comes with your Pit Brain board, or from the Me tab on a phone that's already signed in. Each one works once."),
+      field("Your name", name, "Skip this if you already have an account."), go);
+    if (EMAIL_ON) box.append(h("button", { class: "btn wide ghost mt", onclick: () => viewSignin("email") }, "I already have an account"));
+  } else box.append(emailSteps("/email-code", "/email-login", "Get in", enter, "Use the email on your Garage account."),
+    h("button", { class: "btn wide ghost mt", onclick: () => viewSignin("code") }, "I'm new, I have a Garage code"));
   document.body.classList.remove("chatting");
   $app.replaceChildren(h("div", { class: "signin" },
     h("div", { class: "hero" },
       h("div", { class: "brand", style: "font-size:24px" }, svg(ICON.logo), h("div", {}, "PIT BRAIN ", h("span", {}, "GARAGE"))),
       h("div", { style: "font-size:16px;color:var(--soft);line-height:1.5" }, "Your car's wheelies, drive time and records show up here by themselves. Share builds, chase the leaderboards and message other drivers.")),
-    field("Sign-in code", code, "You get this code from Pit Brain. Each one works once."),
-    field("Your name", name, "Skip this if you already have an account."), go,
-    h("div", { class: "small center" }, "You stay signed in on this phone.")));
+    box, h("div", { class: "small center" }, "You stay signed in on this phone.", h("br"), legalLinks())));
 }
+const legalLinks = () => h("span", {}, h("a", { href: "/privacy" }, "Privacy"), " · ", h("a", { href: "/terms" }, "Terms"));
+// Type an email, get a 6-digit code, type the code. Used to sign in and to add an email to an account.
+function emailSteps(startPath, finishPath, label, done, hint) {
+  const box = h("div", {});
+  const first = (value) => {
+    const email = h("input", { type: "email", value: value || "", placeholder: "you@example.com", autocomplete: "email", inputmode: "email", autocapitalize: "none", maxlength: 254 });
+    const go = h("button", { class: "btn wide", onclick: async () => {
+      go.disabled = true;
+      try { await api(startPath, { method: "POST", json: { email: email.value } }); second(email.value.trim()); }
+      catch (e) { toast(e.message); go.disabled = false; }
+    } }, "Email me a code");
+    box.replaceChildren(field("Your email", email, hint), go);
+  };
+  const second = (email) => {
+    const code = h("input", { placeholder: "123456", inputmode: "numeric", autocomplete: "one-time-code", maxlength: 7, class: "code" });
+    const go = h("button", { class: "btn wide", onclick: async () => {
+      go.disabled = true;
+      try { await api(finishPath, { method: "POST", json: { email, code: code.value } }); await done(email); }
+      catch (e) { toast(e.message); go.disabled = false; }
+    } }, label);
+    box.replaceChildren(h("div", { class: "sub", style: "margin-bottom:14px" }, startPath === "/email-code"
+        ? "If " + email + " has a Garage account, a code is on its way. It works for 10 minutes. Check spam too."
+        : "We sent a code to " + email + ". It works for 10 minutes. Check spam too."),
+      field("Code from the email", code), go, h("button", { class: "btn wide ghost mt", onclick: () => first(email) }, "Use a different email or send again"));
+    setTimeout(() => code.focus(), 200);
+  };
+  first();
+  return box;
+}
+function emailSheet() {
+  sheet(ME.email ? "Change your email" : "Add your email", (box, close) => box.append(
+    emailSteps("/email/start", "/email/verify", "Save email", async () => { await refreshMe(); close(); toast("Email saved"); route(); },
+      "Only used to sign you in and answer support questions. Other drivers never see it.")));
+}
+const emailNudge = () => EMAIL_ON && !ME.email ? h("div", { class: "note warm" }, h("span", { style: "color:var(--accent)" }, svg(ICON.shield)),
+  h("div", { class: "grow" }, h("b", { style: "color:var(--text)" }, "Don't lose your account"), h("div", {}, "Add your email so you can get back in if you lose this phone."),
+    h("button", { class: "btn sm mt", onclick: emailSheet }, "Add my email"))) : null;
 
 // ---------- feed ----------
 let feedFilter = "all";
@@ -422,7 +470,7 @@ async function viewFeed() {
       h("button", { class: "fakeinput grow", onclick: () => openPost() }, "Share a build or photo…"),
       h("button", { class: "photobtn", "aria-label": "Post a photo", onclick: () => openPost() }, svg(ICON.photo)))) : null;
   const leaders = h("div", { class: "leaders" });
-  shell("feed", composer, leaders, chips, list);
+  shell("feed", emailNudge(), composer, leaders, chips, list);
   api("/leaders").then(d => {
     leaders.replaceChildren(...d.leaders.filter(x => x.leader).map(x => h("a", { class: "lead", href: "#ranks/boards", onclick: () => { rankKind = x.kind; } },
       h("div", { class: "label" }, svg(I('<path d="M7 4h10v5a5 5 0 0 1-10 0z"/>', 12, 2.6)), x.label), h("div", { class: "mid" }, fmt(x.kind, x.leader.value)),
@@ -609,7 +657,9 @@ async function viewCar(id) {
   const parts = [top, stats].filter(Boolean);
   if (c.upgrades) parts.push(h("section", { class: "card" }, h("div", { class: "label" }, "Upgrades"),
     h("div", { style: "display:flex;flex-wrap:wrap;gap:6px" }, ...c.upgrades.split(",").map(s => s.trim()).filter(Boolean).map(s => h("span", { class: "tag" }, s)))));
-  if (d.mine && !c.auto_sync) parts.push(h("div", { class: "note" }, svg(ICON.sync), h("div", {}, "Runs from this car show up here by themselves once its board can send them. Nothing to type in.")));
+  if (d.mine && !c.auto_sync) parts.push(h("div", { class: "note" }, svg(ICON.sync), h("div", {}, h("b", { style: "color:var(--text)" }, "This car isn't connected yet"), h("div", {}, "Connect it once and its runs show up here by themselves."),
+    h("button", { class: "btn sm mt", onclick: () => connectCar(c) }, "Connect my car"))));
+  if (d.mine && c.auto_sync) top.lastChild.append(h("button", { class: "small", style: "background:none;border:0;padding:0;text-align:left;color:var(--accent)", onclick: () => connectCar(c) }, "Connection settings"));
   if (!d.mine) parts.push(h("a", { class: "btn wide ghost", style: "margin-bottom:14px", href: "#chat/" + c.member_id }, svg(ICON.chat), "Message " + c.owner));
   // photos
   const thumbs = h("div", { class: "thumbs" }, ...d.photos.map(ph => h("div", { class: "t" },
@@ -647,6 +697,49 @@ async function viewCar(id) {
   runsBox.append(...runParts);
   if (trackBox && !d.recent.length) segB0()?.children[1].click();
   box.replaceChildren(...parts);
+}
+async function connectCar(c) {
+  let d;
+  try { d = await api("/cars/" + c.id + "/key", { method: "POST", json: {} }); } catch (e) { toast(e.message); return; }
+  const address = ME.public_url || location.origin;
+  sheet("Connect " + c.name, (box, close) => {
+    const copyRow = (label, value) => {
+      const out = h("input", { class: "input", readonly: true, value, "aria-label": label, style: "flex:1;min-width:0;font-size:14px", onfocus: () => out.select() });
+      return h("div", { class: "field" }, h("label", {}, label), h("div", { class: "row" }, out,
+        h("button", { class: "btn sm", onclick: async () => {
+          try { await navigator.clipboard.writeText(value); toast(label + " copied"); } catch (e) { out.focus(); toast("Press and hold to copy"); }
+        } }, "Copy")));
+    };
+    const step = (n, ...text) => h("div", { class: "row", style: "align-items:flex-start;margin-bottom:12px" },
+      h("span", { class: "badge hot", style: "min-width:24px;justify-content:center" }, String(n)), h("div", { style: "font-size:14px;line-height:1.5" }, ...text));
+    const state = h("div", { class: "note", role: "status" });
+    const waiting = () => state.replaceChildren(svg(ICON.sync), h("div", {}, h("b", { style: "color:var(--text)" }, "Waiting for your car"), h("div", {}, "This changes by itself when the first run arrives.")));
+    waiting();
+    if (d.last_sync) state.replaceChildren(h("span", { style: "color:var(--good)" }, svg(ICON.shield)), h("div", {}, h("b", { style: "color:var(--text)" }, "Connected"), h("div", {}, "Last heard from it: " + updated(d.last_sync) + ".")));
+    box.append(...[state,
+      step(1, "Switch the car on and join its own Wi-Fi with this phone. Keep this screen open, it still works."),
+      step(2, "Open the car's page, tap ", h("b", {}, "Garage"), ", then ", h("b", {}, "Garage account"), ". Copy these two in:"),
+      copyRow("Garage address", address), copyRow("Car key", d.key),
+      step(3, "On the same page, add your home Wi-Fi name and password. Tap ", h("b", {}, "Save Wi-Fi and Garage"), "."),
+      step(4, "Go for a short drive, then park the car near your home Wi-Fi. It sends by itself, or tap ", h("b", {}, "Send now"), "."),
+      h("div", { class: "small", style: "margin:4px 0 14px" }, "Keep the key private. Anyone who has it can add runs to this car."),
+      h("button", { class: "btn wide ghost", onclick: close }, "Close"),
+      d.last_sync ? h("button", { class: "btn wide danger mt", onclick: async () => {
+        if (!(await ask("Make a new key?", "Make a new key", "The car stops sending until you put the new key on its page."))) return;
+        try { await api("/cars/" + c.id + "/key", { method: "POST", json: { new: true } }); connectCar(c); } catch (e) { toast(e.message); }
+      } }, "Make a new key") : null].filter(Boolean));
+    if (d.last_sync) return;
+    let n = 0;
+    const timer = setInterval(async () => {
+      if (!box.isConnected) return clearInterval(timer);
+      if (document.hidden || (++n > 20 && n % 4)) return; // every 15 s for 5 minutes, then once a minute
+      try {
+        const r = await api("/cars/" + c.id);
+        if (!r.car.last_sync) return;
+        clearInterval(timer); close(); toast(c.name + " is connected!"); viewCar(c.id);
+      } catch (e) {} // no internet while the phone is on the car's Wi-Fi
+    }, 15000);
+  });
 }
 function trackView(track) {
   const ses = track.map(t => {
@@ -686,7 +779,7 @@ function viewCarForm(car) {
       const body = { id: c.id };
       for (const k in f) body[k] = f[k].value;
       const r = await api("/cars", { method: "POST", json: body });
-      await refreshMe(); currentCar = r.id; location.hash = "#car/" + r.id; route(); toast(car ? "Saved" : "Car added");
+      await refreshMe(); currentCar = r.id; location.hash = "#car/" + r.id; route(); toast(car ? "Saved" : "Car added"); if (!car) setTimeout(() => connectCar({ id: r.id, name: f.name.value.trim() }), 700);
     } catch (e) { toast(e.message); go.disabled = false; }
   } }, car ? "Save changes" : "Add car");
   shell("car", ME.cars.length ? { back: "#car", title: car ? c.name : "My cars" } : {},
@@ -795,7 +888,7 @@ async function viewChat(id) {
   const titleBox = h("a", { class: "row", style: "gap:8px;color:var(--text)", href: "#user/" + id });
   shell("inbox", { back: "#inbox", title: " ", chat: true, right: titleBox }, log);
   $app.append(h("div", { class: "chatbar" }, h("div", { class: "wrap" }, input, sendBtn)));
-  let lastId = 0, lastDay = "", lastFrom = null, other = null;
+  let lastId = 0, lastDay = "", lastFrom = null, other = null, quietSince = Date.now(), lastCheck = Date.now();
   const add = (msgs, meId) => {
     if (!lastId) log.replaceChildren();
     for (const m of msgs) {
@@ -816,7 +909,8 @@ async function viewChat(id) {
     const near = innerHeight + scrollY >= document.body.scrollHeight - 120;
     if (d.messages.length || !lastId) add(d.messages, d.me);
     if (d.messages.length && (scroll || near)) window.scrollTo(0, document.body.scrollHeight);
-    pollUnread();
+    if (d.messages.length) quietSince = Date.now();
+    setUnread(d.unread);
   };
   const send = async () => {
     const text = input.value.trim();
@@ -830,7 +924,11 @@ async function viewChat(id) {
   clearInterval(chatTimer);
   chatTimer = setInterval(() => {
     if (location.hash !== hash) { clearInterval(chatTimer); return; }
-    if (!document.hidden) load(false).catch(() => {});
+    // every 8 s while people are talking, then every 30 s, then every 2 min
+    const quiet = Date.now() - quietSince, every = quiet < 120000 ? 8000 : quiet < 600000 ? 30000 : 120000;
+    if (document.hidden || Date.now() - lastCheck < every - 500) return;
+    lastCheck = Date.now();
+    load(false).catch(() => {});
   }, 8000);
 }
 
@@ -977,18 +1075,41 @@ async function viewMe() {
       try { const r = await api("/device-code", { method: "POST" });
         devOut.replaceChildren(h("div", { class: "stat" }, h("div", { class: "label" }, "Your code (works once)"), h("div", { class: "code" }, r.code))); } catch (e) { toast(e.message); }
     } }, "Get a code"), devOut));
-  parts.push(h("div", { class: "section-title" }, h("h3", {}, "Support")), helpCard());
+  if (EMAIL_ON) parts.push(h("section", { class: "card" }, h("div", { class: "row" }, h("div", { class: "grow" }, h("div", { class: "name" }, "Your email"),
+    h("div", { class: "sub ellipsis" }, ME.email || "Not added yet. Add it so you can always get back in.")), h("button", { class: "btn sm " + (ME.email ? "ghost" : ""), onclick: emailSheet }, ME.email ? "Change" : "Add"))));
+  const myHelp = h("div", {});
+  parts.push(h("div", { class: "section-title" }, h("h3", {}, "Support")), helpCard(() => loadMyHelp(myHelp)), myHelp);
   const adminBox = h("div", {});
   if (ME.is_admin) parts.push(adminBox);
   parts.push(h("button", { class: "btn wide danger", style: "margin-top:6px", onclick: async () => {
-    if (!(await ask("Sign out on this phone?", "Sign out", "To get back in, get a code from your Me tab on another device, or contact Pit Brain Support."))) return;
+    if (!(await ask("Sign out on this phone?", "Sign out", ME.email ? "To get back in, use the email on your account." : "You have no email on your account yet. Add one first, or you may not be able to get back in."))) return;
     await api("/signout", { method: "POST" }); location.href = "/";
-  } }, "Sign out"));
+  } }, "Sign out"),
+    h("button", { class: "btn wide ghost mt", onclick: async () => {
+      if (!(await ask("Sign out on every phone and computer?", "Sign out", ME.email ? "This one too. Use the email on your account to get back in." : "This one too. You have no email on your account yet, so you may not be able to get back in."))) return;
+      try { await api("/signout", { method: "POST", json: { everywhere: true } }); location.href = "/"; } catch (e) { toast(e.message); }
+    } }, "Sign out everywhere"),
+    h("button", { class: "btn wide danger mt", onclick: deleteAccount }, "Delete my account"),
+    h("div", { class: "small center", style: "margin:18px 0" }, legalLinks()));
   shell("me", ...parts);
+  loadMyHelp(myHelp);
   if (ME.is_admin) loadAdmin(adminBox);
 }
-function helpCard() {
+function deleteAccount() {
+  sheet("Delete your account?", (box, close) => {
+    const word = h("input", { autocapitalize: "characters", autocomplete: "off", placeholder: "DELETE" });
+    const go = h("button", { class: "btn wide danger", onclick: async () => {
+      go.disabled = true;
+      try { await api("/account/delete", { method: "POST", json: { confirm: word.value } }); location.href = "/"; }
+      catch (e) { toast(e.message); go.disabled = false; }
+    } }, "Delete everything");
+    box.append(h("div", { class: "sub", style: "margin:-6px 0 16px" }, "Your cars, runs, photos, posts, medals, messages and support requests are removed now, and are gone from our backups within about a week. This can't be undone."),
+      field("Type DELETE to confirm", word), go, h("button", { class: "btn wide ghost mt", onclick: close }, "Keep my account"));
+  });
+}
+function helpCard(sent) {
   const car = ME.cars.length ? carSelect(currentCar || ME.cars[0].id) : null;
+  const kind = h("select", {}, h("option", { value: "setup" }, "Something isn't working"), h("option", { value: "tuneup" }, "Tune-up: make it drive better (once a month)"));
   const note = h("textarea", { placeholder: "What's going on? e.g. wheelies tip over at full throttle", maxlength: 1000 });
   const file = h("input", { type: "file", accept: ".csv,.txt,.log,.json,text/plain" });
   const go = h("button", { class: "btn wide", onclick: async () => {
@@ -996,14 +1117,37 @@ function helpCard() {
     try {
       let log_text = "", log_name = "";
       if (file.files[0]) { if (file.files[0].size > 512000) throw new Error("That log file is too big (512 KB max)."); log_text = await readText(file.files[0]); log_name = file.files[0].name; }
-      await api("/help", { method: "POST", json: { car_id: car ? +car.value : null, note: note.value, log_text, log_name } });
-      toast("Sent to Pit Brain Support"); note.value = ""; file.value = "";
+      await api("/help", { method: "POST", json: { car_id: car ? +car.value : null, kind: kind.value, note: note.value, log_text, log_name } });
+      toast("Sent to Pit Brain Support"); note.value = ""; file.value = ""; sent();
     } catch (e) { toast(e.message); }
     go.disabled = false;
   } }, "Send for help");
   return h("section", { class: "card warm" }, h("div", { class: "name" }, "Pit Brain Support"),
-    h("div", { class: "sub", style: "color:#d8c2b4" }, "Tell us what's wrong and attach your car's log if you have one. We look at it and send a fix back. Once a month."),
-    car && ME.cars.length > 1 ? field("Car", car) : null, field("What's wrong", note), field("Log file (optional)", file), go);
+    h("div", { class: "sub", style: "color:#d8c2b4" }, "Tell us what's wrong and attach your car's log if you have one. The answer shows up right here" + (ME.email ? " and in your email." : ".")),
+    field("What do you need", kind), car && ME.cars.length > 1 ? field("Car", car) : null, field("What's wrong", note), field("Log file (optional)", file), go);
+}
+// One support request with its back-and-forth. Drivers and Pit Brain both use this.
+function helpThread(x, staff, reload) {
+  const inp = h("textarea", { class: "input", rows: 1, maxlength: 2000, placeholder: staff ? "Answer " + x.driver + "…" : "Add a reply…", "aria-label": "Reply", style: "flex:1;min-width:0;min-height:42px;resize:none" });
+  const send = h("button", { class: "sendbtn", "aria-label": "Send reply", onclick: async () => {
+    if (!inp.value.trim()) return;
+    send.disabled = true;
+    try { await api("/help/" + x.id + "/reply", { method: "POST", json: { text: inp.value } }); toast("Sent"); reload(); } catch (e) { toast(e.message); send.disabled = false; }
+  } }, svg(ICON.send));
+  const label = { open: staff ? "needs an answer" : "waiting", answered: "answered", done: "done" }[x.status] || x.status;
+  return h("section", { class: "card", style: "gap:8px" },
+    h("div", { class: "row" }, h("b", { class: "grow" }, (staff ? x.driver + (x.car ? " · " + x.car : "") : x.car || "Your question")), h("span", { class: "badge " + (x.status === "open" ? "hot" : x.status === "answered" ? "good" : "plain") }, label)),
+    h("div", { class: "small" }, (x.kind === "tuneup" ? "Tune-up" : "Something isn't working") + " · " + updated(x.created)),
+    x.note ? h("div", { style: "font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere" }, x.note) : null,
+    ...x.messages.map(m => h("div", { class: "msg " + (!!m.staff === staff ? "mine" : "them"), style: "font-size:14px" }, h("div", { style: "font-size:11px;font-weight:700;opacity:.75" }, m.staff ? "Pit Brain Support" : staff ? x.driver : "You"), m.text)),
+    x.status === "done" && staff ? null : h("div", { class: "row" }, inp, send));
+}
+async function loadMyHelp(box) {
+  try {
+    const d = await api("/help");
+    box.replaceChildren(...d.help.map(x => helpThread(x, false, () => loadMyHelp(box))));
+    if (!ME.is_admin) setSupport(0);
+  } catch (e) { box.replaceChildren(h("div", { class: "card small" }, e.message)); }
 }
 function giveAwardCard(members) {
   const who = h("select", {}, ...members.map(m => h("option", { value: m.id }, m.name)));
@@ -1086,7 +1230,7 @@ async function loadAdmin(box) {
     } catch (e) { toast(e.message); }
   } }, "Make sign-in code");
   box.replaceChildren(
-    h("div", { class: "section-title" }, h("h3", {}, "Matt's controls")),
+    h("div", { class: "section-title" }, h("h3", {}, "Admin controls")),
     h("section", { class: "card" }, h("div", { class: "name" }, "Invite a driver"), field("Name", nameIn),
       field("Their car (optional)", carIn, "Fill this in to have their account and car ready. They just open the link and type their name."),
       field("Car model (optional)", modelIn), make, made,
@@ -1095,13 +1239,12 @@ async function loadAdmin(box) {
     ledCard(d.leds),
     giveAwardCard(d.members),
     h("section", { class: "card" }, h("div", { class: "name" }, "Help requests"),
-      d.help.length ? h("ul", { class: "list", style: "margin:0" }, ...d.help.map(x => h("li", { style: "background:var(--card2);flex-direction:column;align-items:stretch;gap:6px" },
-        h("div", { class: "row" }, h("b", { class: "grow" }, x.driver + (x.car ? " · " + x.car : "")), h("span", { class: "badge " + (x.status === "open" ? "hot" : "plain") }, x.status)),
-        x.note ? h("div", { style: "font-size:13px;white-space:pre-wrap" }, x.note) : null,
-        h("div", { class: "row" }, h("span", { class: "small grow" }, ago(x.created)),
-          x.log_file ? h("a", { class: "btn sm ghost", href: "/api/admin/help/" + x.id + "/log" }, "Download log") : null,
-          x.status === "open" ? h("button", { class: "btn sm", onclick: async () => { if (!(await ask("Mark done?", "Mark done", "The log file is deleted."))) return; await api("/admin/help/" + x.id + "/done", { method: "POST" }); loadAdmin(box); } }, "Done") : null))))
-        : h("div", { class: "small" }, "None yet.")),
+      d.mail.on && d.mail.alerts ? null : h("div", { class: "small" }, "Email alerts are off, so check here for new requests."),
+      d.help.length ? null : h("div", { class: "small" }, "None yet.")),
+    ...d.help.map(x => { const t = helpThread(x, true, () => { loadAdmin(box); pollUnread(); });
+      t.append(h("div", { class: "row" }, h("span", { class: "grow" }), x.has_log ? h("a", { class: "btn sm ghost", href: "/api/admin/help/" + x.id + "/log" }, "Download log") : null,
+        x.status !== "done" ? h("button", { class: "btn sm ghost", onclick: async () => { if (!(await ask("Mark done?", "Mark done", "The log file is deleted."))) return; await api("/admin/help/" + x.id + "/done", { method: "POST" }); loadAdmin(box); pollUnread(); } }, "Mark done") : null));
+      return t; }),
     h("section", { class: "card" }, h("div", { class: "name" }, "Drivers"),
       ...d.members.map(m => {
         const fn = h("input", { value: m.founder_no || "", inputmode: "numeric", placeholder: "–", "aria-label": "Founder number for " + m.name, class: "input", style: "width:64px;min-height:38px;padding:0 8px" });
@@ -1112,7 +1255,15 @@ async function loadAdmin(box) {
     h("section", { class: "card" }, h("div", { class: "name" }, "USB drive"),
       h("div", { class: "small", style: "font-size:13px;line-height:1.6" },
         "Free space: ", h("b", {}, gb(d.disk.free)), h("br", {}),
-        "Photos " + mb(d.disk.photos) + " · Logs " + mb(d.disk.logs) + " · Database " + mb(d.disk.db) + " · Backups " + mb(d.disk.backups))));
+        "Photos " + mb(d.disk.photos) + " · Logs " + mb(d.disk.logs) + " · Database " + mb(d.disk.db) + " · Backups " + mb(d.disk.backups), h("br", {}), backupLine(d.backup2))));
+}
+
+function backupLine(b) {
+  const bad = (t) => h("b", { style: "color:var(--danger)" }, t);
+  if (!b) return bad("Second backup isn't set up. If this drive dies, everything is lost.");
+  if (!b.ok) return bad("Second backup failed: " + (b.error || b.missing + " photos missing") + (b.last_good ? ". Last good one " + updated(b.last_good) : ""));
+  if (b.same_drive) return bad("The second backup is on the same drive as the Garage. Move it to another one.");
+  return "Second backup: good, " + updated(b.when) + " (" + b.members + " drivers, " + b.photos + " photos, practice restore passed)";
 }
 
 // ---------- router ----------
@@ -1120,7 +1271,8 @@ async function refreshMe() {
   const d = await api("/me");
   KINDS = d.kinds;
   ME = d.signed_in ? d : null;
-  if (ME) UNREAD = d.unread || 0;
+  EMAIL_ON = !!d.email_on;
+  if (ME) { UNREAD = d.unread || 0; SUPPORT = d.support || 0; }
 }
 function route() {
   if (!ME) return viewSignin();
@@ -1151,7 +1303,7 @@ async function boot() {
 }
 window.addEventListener("hashchange", route);
 document.addEventListener("visibilitychange", pollUnread);
-setInterval(pollUnread, 60000);
+setInterval(pollUnread, 300000); // also checked every time the app is opened or shown again
 if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});
 boot();
 </script>

@@ -8,6 +8,8 @@ which should be a folder on the USB drive.
 Run:  GARAGE_DATA=/mnt/garage-usb/garage-data python3 server.py
 """
 import calendar
+import gzip
+import hashlib
 import json
 import os
 import re
@@ -20,6 +22,9 @@ import time
 from http import cookies
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+
+import backup
+import mailer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -39,6 +44,16 @@ MAX_GARAGE_BYTES = int(os.environ.get("GARAGE_MAX_BYTES", 5_000_000_000))  # who
 MAX_CARS = 6
 MAX_TEXT = 500
 MAX_MESSAGE = 1000
+
+PUBLIC_URL = os.environ.get("GARAGE_PUBLIC_URL", "").rstrip("/")   # the address cars and emails use
+SUPPORT_EMAIL = os.environ.get("GARAGE_SUPPORT_EMAIL", "")          # gets an alert for each support request
+BACKUP2 = os.environ.get("GARAGE_BACKUP2", "")                      # second backup folder, on another drive
+# proxies on this machine (ngrok, a web server) that say who the real visitor is
+TRUSTED_PROXIES = {"127.0.0.1", "::1"} | set(filter(None, os.environ.get("GARAGE_TRUSTED_PROXIES", "").split(",")))
+CODE_MINUTES = 10               # emailed codes
+DEVICE_CODE_HOURS = 24          # "sign in on another phone" codes
+SESSION_DAYS = 365              # signed out after this long without a visit
+SETUP_HELP_PER_DAY = 10
 
 KINDS = {
     "wheelie": {"label": "Longest wheelie", "unit": "s", "max": 120},
@@ -91,6 +106,14 @@ CREATE TABLE IF NOT EXISTS medals(
   period TEXT NOT NULL DEFAULT '', detail TEXT DEFAULT '', earned INTEGER, given_by INTEGER,
   UNIQUE(member_id, medal_id, period));
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS sessions(
+  hash TEXT PRIMARY KEY, member_id INTEGER NOT NULL, created INTEGER, last_used INTEGER);
+CREATE TABLE IF NOT EXISTS email_codes(
+  id INTEGER PRIMARY KEY, email TEXT NOT NULL, member_id INTEGER NOT NULL, purpose TEXT NOT NULL,
+  hash TEXT NOT NULL, tries INTEGER DEFAULT 0, created INTEGER);
+CREATE TABLE IF NOT EXISTS help_messages(
+  id INTEGER PRIMARY KEY, help_id INTEGER NOT NULL, staff INTEGER DEFAULT 0, text TEXT NOT NULL, created INTEGER);
+CREATE INDEX IF NOT EXISTS help_messages_help ON help_messages(help_id, id);
 CREATE INDEX IF NOT EXISTS messages_pair ON messages(to_id, from_id, id);
 CREATE INDEX IF NOT EXISTS scores_kind ON scores(kind, value);
 CREATE INDEX IF NOT EXISTS posts_created ON posts(created);
@@ -242,7 +265,7 @@ def check_medals(con, mid, quiet=False):
     if bj >= 1:
         give_medal(con, mid, "big_air", f"{bj:.1f} s of air", quiet=quiet)
     for k in ("wheelie", "jump"):  # holds 1st place all time
-        r = con.execute("SELECT member_id, value FROM scores WHERE kind=? ORDER BY value DESC, created LIMIT 1", (k,)).fetchone()
+        r = con.execute("SELECT member_id, value FROM scores WHERE kind=? AND ext_id IS NOT NULL ORDER BY value DESC, created LIMIT 1", (k,)).fetchone()
         if r and r["member_id"] == mid:
             what = "longest wheelie" if k == "wheelie" else "biggest jump"
             give_medal(con, mid, "crown", f"1st place · {what} {r['value']:.1f} s", quiet=quiet)
@@ -327,7 +350,7 @@ def check_weekly(con):
     label = time.strftime("%b %-d", time.gmtime(start + TZ_OFFSET))
     for k in KINDS:
         agg = "SUM" if k == "drive" else "MAX"
-        r = con.execute(f"""SELECT member_id, {agg}(value) v FROM scores WHERE kind=? AND created>=? AND created<?
+        r = con.execute(f"""SELECT member_id, {agg}(value) v FROM scores WHERE kind=? AND ext_id IS NOT NULL AND created>=? AND created<?
                             GROUP BY member_id ORDER BY v DESC LIMIT 1""", (k, start, end)).fetchone()
         if r:
             val = f"{r['v'] / 60:.1f} h" if k == "drive" and r["v"] >= 60 else (f"{r['v']:.0f} min" if k == "drive" else f"{r['v']:.1f} s")
@@ -366,6 +389,119 @@ def rows(cur):
     return [dict(r) for r in cur.fetchall()]
 
 
+def sha(text):
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def new_session(con, mid):
+    tok = secrets.token_urlsafe(32)
+    con.execute("INSERT INTO sessions(hash,member_id,created,last_used) VALUES(?,?,?,?)", (sha(tok), mid, now(), now()))
+    return tok
+
+
+_hits = {}
+_hits_lock = threading.Lock()
+
+
+def limited(bucket, who, limit, window, count=True):
+    """True when `who` has used up `limit` tries in the last `window` seconds. Otherwise counts this one."""
+    with _hits_lock:
+        t = time.time()
+        if len(_hits) > 5000:
+            for k in [k for k, v in _hits.items() if v[-1] < t - 3600]:
+                del _hits[k]
+        recent = [x for x in _hits.get((bucket, who), []) if x > t - window]
+        if len(recent) >= limit:
+            return True
+        if count:
+            _hits[(bucket, who)] = recent + [t]
+        return False
+
+
+def email_code(con, email, mid, purpose):
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    con.execute("DELETE FROM email_codes WHERE (email=? AND purpose=?) OR created<?",
+                (email, purpose, now() - CODE_MINUTES * 60))
+    con.execute("INSERT INTO email_codes(email,member_id,purpose,hash,created) VALUES(?,?,?,?,?)",
+                (email, mid, purpose, sha(email + code), now()))
+    con.commit()
+    return code
+
+
+def use_email_code(con, email, code, purpose, mid=None):
+    """Returns the member id if the code is right, then burns it. Five wrong tries also burn it."""
+    r = con.execute("SELECT * FROM email_codes WHERE email=? AND purpose=? AND created>? AND tries<5",
+                    (email, purpose, now() - CODE_MINUTES * 60)).fetchone()
+    if not r or (mid is not None and r["member_id"] != mid):
+        return None
+    if not secrets.compare_digest(r["hash"], sha(email + code)):
+        con.execute("UPDATE email_codes SET tries=tries+1 WHERE id=?", (r["id"],))
+        con.commit()
+        return None
+    con.execute("DELETE FROM email_codes WHERE id=?", (r["id"],))
+    return r["member_id"]
+
+
+def support_unread(con, me):
+    if me["is_admin"]:
+        return con.execute("SELECT COUNT(*) FROM help WHERE staff_unread=1").fetchone()[0]
+    return con.execute("SELECT COUNT(*) FROM help WHERE member_id=? AND user_unread=1", (me["id"],)).fetchone()[0]
+
+
+def with_messages(con, helps):
+    for x in helps:
+        x["messages"] = rows(con.execute("SELECT staff,text,created FROM help_messages WHERE help_id=? ORDER BY id", (x["id"],)))
+        x["has_log"] = bool(x.pop("log_file", None))
+    return helps
+
+
+def remove_file(folder, name):
+    try:
+        os.remove(os.path.join(folder, name))
+    except OSError:
+        pass
+
+
+def delete_member(con, mid):
+    """Removes a driver and everything they own. Returns the files to delete once the database is saved."""
+    files = [(PHOTO_DIR, r[0]) for r in con.execute(
+        "SELECT file FROM photos WHERE member_id=? OR car_id IN (SELECT id FROM cars WHERE member_id=?)", (mid, mid))]
+    for t in ("scores", "help"):
+        files += [(LOG_DIR, r[0]) for r in con.execute(f"SELECT log_file FROM {t} WHERE member_id=? AND log_file IS NOT NULL", (mid,))]
+    for t in ("likes", "comments"):
+        con.execute(f"DELETE FROM {t} WHERE member_id=? OR post_id IN (SELECT id FROM posts WHERE member_id=?)", (mid, mid))
+    con.execute("DELETE FROM help_messages WHERE help_id IN (SELECT id FROM help WHERE member_id=?)", (mid,))
+    con.execute("DELETE FROM messages WHERE from_id=? OR to_id=?", (mid, mid))
+    con.execute("DELETE FROM invites WHERE member_id=? OR used_by=?", (mid, mid))
+    con.execute("DELETE FROM photos WHERE car_id IN (SELECT id FROM cars WHERE member_id=?)", (mid,))
+    for t in ("posts", "scores", "photos", "help", "medals", "sessions", "email_codes", "cars"):
+        con.execute(f"DELETE FROM {t} WHERE member_id=?", (mid,))
+    con.execute("DELETE FROM members WHERE id=?", (mid,))
+    return files
+
+
+def second_backup(con):
+    """Daily copy to another drive. The result shows on the admin's Me tab."""
+    if not BACKUP2:
+        return
+    old = con.execute("SELECT value FROM settings WHERE key='backup2'").fetchone()
+    old = json.loads(old["value"]) if old else {}
+    if old.get("ok") and old.get("day") == time.strftime("%Y-%m-%d"):
+        return
+    try:
+        r = backup.make(DATA, BACKUP2)
+        out = {"ok": not r["missing_photos"], "day": time.strftime("%Y-%m-%d"), "when": now(), "last_good": now(),
+               "photos": r["photos"], "missing": r["missing_photos"], "members": r["members"],
+               "same_drive": os.stat(BACKUP2).st_dev == os.stat(DATA).st_dev}
+        if r["missing_photos"]:
+            out["last_good"] = old.get("last_good")
+    except Exception as e:
+        out = {"ok": False, "when": now(), "error": str(e)[:200], "last_good": old.get("last_good")}
+        print("second backup failed:", e, flush=True)
+    con.execute("INSERT OR REPLACE INTO settings(key,value) VALUES('backup2',?)", (json.dumps(out),))
+    con.commit()
+
+
 def make_code():
     alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
     raw = "".join(secrets.choice(alphabet) for _ in range(6))
@@ -383,11 +519,20 @@ def setup():
                             ("scores", "ext_id", "TEXT"), ("scores", "synced", "INTEGER"),
                             ("members", "last_seen", "INTEGER"), ("members", "bio", "TEXT"),
                             ("members", "home", "TEXT"), ("cars", "info_synced", "INTEGER"),
-                            ("cars", "last_sync", "INTEGER")):
+                            ("cars", "last_sync", "INTEGER"), ("members", "email", "TEXT"),
+                            ("help", "kind", "TEXT DEFAULT 'tuneup'"), ("help", "user_unread", "INTEGER DEFAULT 0"),
+                            ("help", "staff_unread", "INTEGER DEFAULT 0")):
         cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})")]
         if col not in cols:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
     con.execute("CREATE UNIQUE INDEX IF NOT EXISTS scores_ext ON scores(car_id, ext_id)")
+    con.execute("CREATE UNIQUE INDEX IF NOT EXISTS members_email ON members(email)")
+    if not con.execute("SELECT 1 FROM settings WHERE key='sessions_moved'").fetchone():
+        # one-time: phones signed in before per-phone sign-ins existed stay signed in
+        for mid, tok in con.execute("SELECT id, token FROM members").fetchall():
+            con.execute("INSERT OR IGNORE INTO sessions(hash,member_id,created,last_used) VALUES(?,?,?,?)",
+                        (sha(tok), mid, now(), now()))
+        con.execute("INSERT INTO settings(key,value) VALUES('sessions_moved','1')")
     old = [r[0] for r in con.execute("SELECT id FROM scores WHERE kind='drive' AND ext_id LIKE '%-drive-%'")]
     if old:  # laptop lap sessions sent as "drive" before 11-30 -> "track"
         marks = ",".join("?" * len(old))
@@ -517,6 +662,10 @@ def housekeeping():
                 olds = sorted(f for f in os.listdir(BACKUP_DIR) if f.startswith("garage-"))
                 for f in olds[:-7]:
                     os.remove(os.path.join(BACKUP_DIR, f))
+            con.execute("DELETE FROM sessions WHERE last_used<?", (now() - SESSION_DAYS * 86400,))
+            con.execute("DELETE FROM email_codes WHERE created<?", (now() - CODE_MINUTES * 60,))
+            con.commit()
+            second_backup(con)
             con.close()
         except Exception as e:  # never let cleanup kill the server
             print("housekeeping error:", e, flush=True)
@@ -536,7 +685,7 @@ MIME = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=ut
         ".json": "application/json", ".webmanifest": "application/manifest+json",
         ".jpg": "image/jpeg", ".ico": "image/x-icon"}
 
-_join_tries = {}
+_static = {}   # path -> (changed time, tag, body, gzipped body)
 
 # ---- Matt's Pi files page (dashboard on :8765) through the Garage, admin sign-in only ----
 FILES_PREFIX = "/pi-files"
@@ -595,6 +744,57 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def send_static(self, path, ctype):
+        """Page files: compressed, and not sent again when the phone already has this version."""
+        try:
+            changed = os.stat(path).st_mtime_ns
+            hit = _static.get(path)
+            if not hit or hit[0] != changed:
+                with open(path, "rb") as f:
+                    data = f.read()
+                small = gzip.compress(data, 6) if not ctype.startswith("image/png") else None
+                hit = _static[path] = (changed, '"' + hashlib.sha256(data).hexdigest()[:20] + '"', data, small)
+        except OSError:
+            return self.send_json({"error": "Not found"}, 404)
+        _, tag, data, small = hit
+        same = tag in self.headers.get("If-None-Match", "")
+        zipped = small is not None and "gzip" in self.headers.get("Accept-Encoding", "")
+        data = small if zipped else data
+        self.send_response(304 if same else 200)
+        self.send_header("ETag", tag)
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Vary", "Accept-Encoding")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        if not same:
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            if zipped:
+                self.send_header("Content-Encoding", "gzip")
+        self.end_headers()
+        if not same:
+            self.wfile.write(data)
+
+    def visitor(self):
+        """The real visitor's address. The last X-Forwarded-For entry is the one our own proxy added."""
+        ip = self.client_address[0]
+        fwd = self.headers.get("X-Forwarded-For", "")
+        return fwd.split(",")[-1].strip() if ip in TRUSTED_PROXIES and fwd else ip
+
+    def signed_in(self, tok, **extra):
+        ck = f"garage={tok}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"
+        if self.headers.get("X-Forwarded-Proto") == "https":
+            ck += "; Secure"
+        return self.send_json(dict(extra, ok=True), 200, {"Set-Cookie": ck})
+
+    def cookie_token(self):
+        try:
+            c = cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        except cookies.CookieError:
+            return ""
+        return c["garage"].value if "garage" in c else ""
+
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
         if n > MAX_BODY:
@@ -609,13 +809,16 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "Bad request")
 
     def me(self, con, required=True):
-        c = cookies.SimpleCookie(self.headers.get("Cookie", ""))
-        tok = c["garage"].value if "garage" in c else ""
+        tok = self.cookie_token()
         m = None
         if tok:
-            m = con.execute("SELECT * FROM members WHERE token=?", (tok,)).fetchone()
+            m = con.execute("SELECT m.*, s.last_used FROM sessions s JOIN members m ON m.id=s.member_id WHERE s.hash=?",
+                            (sha(tok),)).fetchone()
+            if m and m["last_used"] < now() - 86400:
+                con.execute("UPDATE sessions SET last_used=? WHERE hash=?", (now(), sha(tok)))
+                con.commit()
         if required and not m:
-            raise ApiError(401, "Please sign in with your code.")
+            raise ApiError(401, "Please sign in.")
         return dict(m) if m else None
 
     def own_car(self, con, me, car_id):
@@ -626,7 +829,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def need_space(self):
         if disk_free() < MIN_FREE_DISK or garage_bytes() > MAX_GARAGE_BYTES:
-            raise ApiError(507, "The garage drive is almost full. Tell Matt.")
+            raise ApiError(507, "The Garage is out of storage right now. Please try again later.")
 
     # ---- routing ----
     def do_GET(self):
@@ -758,13 +961,15 @@ class Handler(BaseHTTPRequestHandler):
             if m:
                 return self.photo(int(m.group(1)))
             if path in ("/", "/index.html") or path.startswith("/join/"):
-                return self.send_file(os.path.join(STATIC, "index.html"), MIME[".html"])
+                return self.send_static(os.path.join(STATIC, "index.html"), MIME[".html"])
+            if path in ("/privacy", "/terms"):
+                return self.send_static(os.path.join(STATIC, path[1:] + ".html"), MIME[".html"])
             name = path.lstrip("/")
             if re.fullmatch(r"[a-z0-9_\-]+\.[a-z]+", name or "-"):
                 ext = os.path.splitext(name)[1]
                 full = os.path.join(STATIC, name)
                 if ext in MIME and os.path.isfile(full):
-                    return self.send_file(full, MIME[ext])
+                    return self.send_static(full, MIME[ext])
             raise ApiError(404, "Not found")
         except ApiError as e:
             self.send_json({"error": e.msg}, e.status)
@@ -787,38 +992,65 @@ class Handler(BaseHTTPRequestHandler):
     def api(self, method, p, q, con):
         # --- sign in ---
         if p == "/join" and method == "POST":
-            ip = self.client_address[0]
-            tries = [t for t in _join_tries.get(ip, []) if t > now() - 600]
-            if len(tries) >= 10:
+            who = self.visitor()
+            if limited("join", who, 10, 600, count=False):
                 raise ApiError(429, "Too many tries. Wait 10 minutes.")
-            _join_tries[ip] = tries + [now()]
             b = self.json_body()
             code = clean(b.get("code"), 12).upper().replace(" ", "")
             if len(code) == 6:
                 code = code[:3] + "-" + code[3:]
             inv = con.execute("SELECT * FROM invites WHERE code=? AND used_by IS NULL", (code,)).fetchone()
             if not inv:
-                raise ApiError(400, "That code didn't work. Check it with Matt.")
+                limited("join", who, 10, 600)
+                raise ApiError(400, "That code didn't work. Check it and try again.")
             if inv["member_id"]:  # a code to sign an existing (or ready-made) driver in on another phone/link
-                old = con.execute("SELECT token, last_seen FROM members WHERE id=?", (inv["member_id"],)).fetchone()
+                old = con.execute("SELECT last_seen FROM members WHERE id=?", (inv["member_id"],)).fetchone()
                 if not old:
-                    raise ApiError(400, "That code didn't work. Check it with Matt.")
-                tok = old["token"]
+                    raise ApiError(400, "That code didn't work. Check it and try again.")
+                if old["last_seen"] and inv["created"] < now() - DEVICE_CODE_HOURS * 3600:
+                    raise ApiError(400, "That code is too old. Get a new one.")
+                mid = inv["member_id"]
                 name = clean(b.get("name"), 30)
                 if name and not old["last_seen"]:  # ready-made account: first sign-in sets the name they type
                     con.execute("UPDATE members SET name=? WHERE id=?", (name, inv["member_id"]))
                 con.execute("UPDATE invites SET used_by=? WHERE code=?", (inv["member_id"], code))
             else:
                 name = clean(b.get("name") or inv["name"], 30) or "Driver"
-                tok = secrets.token_urlsafe(32)
                 cur = con.execute("INSERT INTO members(name,token,is_admin,created) VALUES(?,?,?,?)",
-                                  (name, tok, inv["is_admin"], now()))
-                con.execute("UPDATE invites SET used_by=? WHERE code=?", (cur.lastrowid, code))
+                                  (name, secrets.token_urlsafe(32), inv["is_admin"], now()))
+                mid = cur.lastrowid
+                con.execute("UPDATE invites SET used_by=? WHERE code=?", (mid, code))
+            tok = new_session(con, mid)
             con.commit()
-            ck = f"garage={tok}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax"
-            if self.headers.get("X-Forwarded-Proto") == "https":
-                ck += "; Secure"
-            return self.send_json({"ok": True}, 200, {"Set-Cookie": ck})
+            return self.signed_in(tok)
+
+        # --- sign in with an emailed code ---
+        if p == "/email-code" and method == "POST":
+            if not mailer.enabled():
+                raise ApiError(400, "Email sign-in isn't on yet.")
+            email = clean(self.json_body().get("email"), 254).lower()
+            if not mailer.valid(email):
+                raise ApiError(400, "That email doesn't look right.")
+            if limited("mail-ip", self.visitor(), 10, 900) or limited("mail-to", email, 3, 900):
+                raise ApiError(429, "Too many codes asked for. Wait 15 minutes.")
+            r = con.execute("SELECT id FROM members WHERE email=?", (email,)).fetchone()
+            if r:
+                code = email_code(con, email, r["id"], "login")
+                mailer.send(email, f"{code} is your Pit Brain Garage code",
+                            f"Your sign-in code is {code}\n\nIt works once, for {CODE_MINUTES} minutes. "
+                            "If you didn't ask for it, you can ignore this email.\n")
+            return self.send_json({"ok": True})   # same answer either way: never says who has an account
+
+        if p == "/email-login" and method == "POST":
+            b = self.json_body()
+            if limited("mail-try", self.visitor(), 20, 900):
+                raise ApiError(429, "Too many tries. Wait 15 minutes.")
+            mid = use_email_code(con, clean(b.get("email"), 254).lower(), re.sub(r"\D", "", str(b.get("code"))), "login")
+            if not mid:
+                raise ApiError(400, "That code didn't work. Check it, or get a new one.")
+            tok = new_session(con, mid)
+            con.commit()
+            return self.signed_in(tok)
 
         # --- board, firmware and battery, read from the car itself by the race laptop ---
         if p == "/car-info" and method == "POST":
@@ -914,8 +1146,10 @@ class Handler(BaseHTTPRequestHandler):
         me = self.me(con, required=(p != "/me"))
         if p == "/me":
             if not me:
-                return self.send_json({"signed_in": False, "kinds": KINDS})
+                return self.send_json({"signed_in": False, "kinds": KINDS, "email_on": mailer.enabled()})
             cars = rows(con.execute("SELECT * FROM cars WHERE member_id=? ORDER BY id", (me["id"],)))
+            for c in cars:
+                c.pop("upload_key", None)
             since = me.get("last_seen") or 0
             synced = rows(con.execute("""SELECT c.name car, COUNT(*) n, MAX(s.value) best FROM scores s
                 JOIN cars c ON c.id=s.car_id WHERE c.member_id=? AND s.synced>=? GROUP BY c.id""", (me["id"], since)))
@@ -925,7 +1159,8 @@ class Handler(BaseHTTPRequestHandler):
                                    "is_admin": bool(me["is_admin"]), "founder_no": me["founder_no"],
                                    "cars": cars, "kinds": KINDS, "synced": synced if since else [],
                                    "bio": me.get("bio") or "", "home": me.get("home") or "",
-                                   "unread": unread_count(con, me["id"]),
+                                   "unread": unread_count(con, me["id"]), "support": support_unread(con, me),
+                                   "email": me.get("email") or "", "email_on": mailer.enabled(), "public_url": PUBLIC_URL,
                                    "new_medals": rows(con.execute(
                                        "SELECT medal_id, detail, earned FROM medals WHERE member_id=? AND earned>=? ORDER BY earned",
                                        (me["id"], since))) if since else []})
@@ -941,7 +1176,55 @@ class Handler(BaseHTTPRequestHandler):
                                    "is_me": mid == me["id"]})
 
         if p == "/unread":
-            return self.send_json({"unread": unread_count(con, me["id"])})
+            return self.send_json({"unread": unread_count(con, me["id"]), "support": support_unread(con, me)})
+
+        # --- the email on an account (proved with a code before it counts) ---
+        if p == "/email/start" and method == "POST":
+            if not mailer.enabled():
+                raise ApiError(400, "Email isn't on yet.")
+            email = clean(self.json_body().get("email"), 254).lower()
+            if not mailer.valid(email):
+                raise ApiError(400, "That email doesn't look right.")
+            if limited("mail-member", me["id"], 5, 900) or limited("mail-to", email, 3, 900):
+                raise ApiError(429, "Too many codes asked for. Wait 15 minutes.")
+            r = con.execute("SELECT id FROM members WHERE email=?", (email,)).fetchone()
+            if r and r["id"] != me["id"]:
+                mailer.send(email, "Your Pit Brain Garage account", "Someone tried to add this email to another Garage "
+                            "account, but it already belongs to yours. If that was you, sign in with this email instead.\n")
+            else:
+                code = email_code(con, email, me["id"], "add")
+                mailer.send(email, f"{code} is your Pit Brain Garage code",
+                            f"To use this email with your Garage account, type {code}\n\nIt works once, for {CODE_MINUTES} "
+                            "minutes. If you didn't ask for it, you can ignore this email.\n")
+            return self.send_json({"ok": True})
+
+        if p == "/email/verify" and method == "POST":
+            b = self.json_body()
+            email = clean(b.get("email"), 254).lower()
+            if limited("mail-try", self.visitor(), 20, 900):
+                raise ApiError(429, "Too many tries. Wait 15 minutes.")
+            if not use_email_code(con, email, re.sub(r"\D", "", str(b.get("code"))), "add", me["id"]):
+                raise ApiError(400, "That code didn't work. Check it, or get a new one.")
+            try:
+                con.execute("UPDATE members SET email=? WHERE id=?", (email, me["id"]))
+            except sqlite3.IntegrityError:
+                raise ApiError(400, "That email belongs to another account.")
+            con.commit()
+            if me.get("email") and me["email"] != email:
+                mailer.send(me["email"], "Your Pit Brain Garage email was changed",
+                            "Your Garage account now uses a different email. If this wasn't you, reply to this email.\n")
+            return self.send_json({"ok": True})
+
+        if p == "/account/delete" and method == "POST":
+            if me["is_admin"] and con.execute("SELECT COUNT(*) FROM members WHERE is_admin=1").fetchone()[0] < 2:
+                raise ApiError(400, "You're the only admin, so this account has to stay.")
+            if clean(self.json_body().get("confirm")).upper() != "DELETE":
+                raise ApiError(400, "Type DELETE to confirm.")
+            files = delete_member(con, me["id"])
+            con.commit()
+            for folder, name in files:
+                remove_file(folder, name)
+            return self.send_json({"ok": True}, 200, {"Set-Cookie": "garage=; Path=/; Max-Age=0"})
 
         # --- profiles ---
         if p == "/profile" and method == "POST":
@@ -967,7 +1250,7 @@ class Handler(BaseHTTPRequestHandler):
             if not mem:
                 raise ApiError(404, "No such driver")
             cars = rows(con.execute(
-                """SELECT c.id, c.name, c.model, c.photo_id, c.upload_key IS NOT NULL AS auto_sync,
+                """SELECT c.id, c.name, c.model, c.photo_id, c.upload_key IS NOT NULL AND (c.last_sync IS NOT NULL OR EXISTS(SELECT 1 FROM scores s WHERE s.car_id=c.id AND s.synced IS NOT NULL)) AS auto_sync,
                           (SELECT MAX(value) FROM scores s WHERE s.car_id=c.id AND s.kind='wheelie') best_wheelie,
                           (SELECT COUNT(*) FROM scores s WHERE s.car_id=c.id AND s.kind!='track') runs
                    FROM cars c WHERE c.member_id=? ORDER BY c.id""", (mid,)))
@@ -980,7 +1263,7 @@ class Handler(BaseHTTPRequestHandler):
             firsts = 0
             for k in KINDS:
                 agg = "SUM" if k == "drive" else "MAX"
-                r = con.execute(f"""SELECT member_id FROM scores WHERE kind=? GROUP BY car_id
+                r = con.execute(f"""SELECT member_id FROM scores WHERE kind=? AND ext_id IS NOT NULL GROUP BY car_id
                                     ORDER BY {agg}(value) DESC LIMIT 1""", (k,)).fetchone()
                 if r and r["member_id"] == mid:
                     firsts += 1
@@ -1030,15 +1313,17 @@ class Handler(BaseHTTPRequestHandler):
                 con.commit()
                 return self.send_json({"with": {"id": oid, "name": other["name"], "founder_no": other["founder_no"],
                                                 "online": bool(other["last_seen"] and other["last_seen"] > now() - 600)},
-                                       "messages": msgs, "me": me["id"]})
+                                       "messages": msgs, "me": me["id"], "unread": unread_count(con, me["id"])})
 
         m = re.fullmatch(r"/cars/(\d+)/key", p)
         if m and method == "POST":
             car = self.own_car(con, me, int(m.group(1)))
-            key = secrets.token_urlsafe(24)
-            con.execute("UPDATE cars SET upload_key=? WHERE id=?", (key, car["id"]))
-            con.commit()
-            return self.send_json({"ok": True, "key": key})
+            key = car["upload_key"]
+            if not key or self.json_body().get("new"):   # asking again shows the same key, so a connected car keeps working
+                key = secrets.token_urlsafe(24)
+                con.execute("UPDATE cars SET upload_key=? WHERE id=?", (key, car["id"]))
+                con.commit()
+            return self.send_json({"ok": True, "key": key, "last_sync": car["last_sync"]})
 
         if p == "/device-code" and method == "POST":
             code = make_code()
@@ -1049,6 +1334,12 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True, "code": code})
 
         if p == "/signout" and method == "POST":
+            if self.json_body().get("everywhere"):
+                con.execute("DELETE FROM sessions WHERE member_id=?", (me["id"],))
+                con.execute("DELETE FROM invites WHERE member_id=? AND used_by IS NULL", (me["id"],))
+            else:
+                con.execute("DELETE FROM sessions WHERE hash=?", (sha(self.cookie_token()),))
+            con.commit()
             return self.send_json({"ok": True}, 200, {"Set-Cookie": "garage=; Path=/; Max-Age=0"})
 
         # --- cars ---
@@ -1088,12 +1379,13 @@ class Handler(BaseHTTPRequestHandler):
             recent = rows(con.execute("SELECT id,kind,value,note,created,graph IS NOT NULL AS has_graph FROM scores WHERE car_id=? AND kind!='track' ORDER BY created DESC, id DESC LIMIT 20", (cid,)))
             track = rows(con.execute("SELECT id,value,note,created FROM scores WHERE car_id=? AND kind='track' ORDER BY created DESC LIMIT 60", (cid,)))
             car = dict(car)
-            car["auto_sync"] = bool(car.pop("upload_key", None))
+            has_key = bool(car.pop("upload_key", None))
             # total drive time = driving sessions + camera-track sessions (all real time on the car)
             t = con.execute("SELECT COALESCE(SUM(value), 0), MAX(synced) FROM scores WHERE car_id=? AND kind IN ('drive','track')",
                             (cid,)).fetchone()
             car["drive_total"] = t[0]
             car["last_sync"] = max((x for x in (car.get("last_sync"), car.get("info_synced"), t[1]) if x), default=None)
+            car["auto_sync"] = has_key and bool(car["last_sync"])   # "on" only once the car has really sent something
             return self.send_json({"car": car, "best": best, "photos": photos, "recent": recent, "track": track,
                                    "mine": car["member_id"] == me["id"]})
 
@@ -1158,38 +1450,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ok": True})
 
         # --- scores ---
-        if p == "/scores" and method == "POST":
-            b = self.json_body()
-            car = self.own_car(con, me, int(b.get("car_id") or 0))
-            kind = b.get("kind")
-            if kind not in KINDS:
-                raise ApiError(400, "Pick wheelie, jump or drive time.")
-            try:
-                value = round(float(b.get("value")), 2)
-            except (TypeError, ValueError):
-                raise ApiError(400, "Type the time as a number, like 3.4")
-            if not (0 < value <= KINDS[kind]["max"]):
-                raise ApiError(400, "That number looks off.")
-            log_text = b.get("log_text") or ""
-            graph = log_file = None
-            if log_text:
-                self.need_space()
-                if len(log_text.encode()) > MAX_LOG:
-                    raise ApiError(413, "That log file is too big (512 KB max).")
-                graph = graph_from_log(log_text)
-                log_file = save_log(f"score-{car['id']}", log_text)
-            cur = con.execute("INSERT INTO scores(car_id,member_id,kind,value,note,graph,log_file,log_name,created) VALUES(?,?,?,?,?,?,?,?,?)",
-                              (car["id"], me["id"], kind, value, clean(b.get("note"), 200),
-                               json.dumps(graph) if graph else None, log_file,
-                               clean(b.get("log_name"), 80) or None, now()))
-            sid = cur.lastrowid
-            prev = con.execute("SELECT MAX(value) FROM scores WHERE car_id=? AND kind=? AND id<>?", (car["id"], kind, sid)).fetchone()[0]
-            pb = prev is None or value > prev
-            con.execute("INSERT INTO posts(member_id,car_id,kind,score_id,text,created) VALUES(?,?,?,?,?,?)",
-                        (me["id"], car["id"], "score", sid, "PB" if pb else "", now()))
-            con.commit()
-            return self.send_json({"ok": True, "id": sid, "personal_best": pb, "graph": bool(graph)})
-
         m = re.fullmatch(r"/scores/(\d+)", p)
         if m and method == "DELETE":
             s = con.execute("SELECT * FROM scores WHERE id=?", (int(m.group(1)),)).fetchone()
@@ -1219,7 +1479,7 @@ class Handler(BaseHTTPRequestHandler):
                 for since, label in ((week, "This week"), (0, "All time")):
                     r = con.execute(f"""SELECT m.name driver, m.id member_id, c.name car, c.id car_id, {agg}(s.value) value
                         FROM scores s JOIN cars c ON c.id=s.car_id JOIN members m ON m.id=s.member_id
-                        WHERE s.kind=? AND s.created>=? GROUP BY c.id ORDER BY value DESC LIMIT 1""", (k, since)).fetchone()
+                        WHERE s.kind=? AND s.ext_id IS NOT NULL AND s.created>=? GROUP BY c.id ORDER BY value DESC LIMIT 1""", (k, since)).fetchone()
                     if r:
                         best = dict(r, when=label)
                         break
@@ -1236,7 +1496,7 @@ class Handler(BaseHTTPRequestHandler):
                 SELECT c.id car_id, c.name car, c.model, m.name driver, m.id member_id,
                        {agg}(s.value) value, COUNT(*) runs
                 FROM scores s JOIN cars c ON c.id=s.car_id JOIN members m ON m.id=s.member_id
-                WHERE s.kind=? AND s.created>=?
+                WHERE s.kind=? AND s.ext_id IS NOT NULL AND s.created>=?
                 GROUP BY c.id ORDER BY value DESC LIMIT 50""", (kind, since)))
             return self.send_json({"kind": kind, "rows": r, "me": me["id"]})
 
@@ -1312,6 +1572,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"ok": True})
 
         # --- help requests ("Send my log for help") ---
+        if p == "/help" and method == "GET":
+            out = with_messages(con, rows(con.execute(
+                """SELECT h.id,h.kind,h.note,h.status,h.created,h.log_file,h.user_unread,c.name car FROM help h
+                   LEFT JOIN cars c ON c.id=h.car_id WHERE h.member_id=? ORDER BY h.id DESC LIMIT 20""", (me["id"],))))
+            con.execute("UPDATE help SET user_unread=0 WHERE member_id=?", (me["id"],))
+            con.commit()
+            return self.send_json({"help": out})
+
         if p == "/help" and method == "POST":
             self.need_space()
             b = self.json_body()
@@ -1321,17 +1589,44 @@ class Handler(BaseHTTPRequestHandler):
             log_text = b.get("log_text") or ""
             if len(log_text.encode()) > MAX_LOG:
                 raise ApiError(413, "That log file is too big (512 KB max).")
-            month_ago = now() - 30 * 86400
-            n = con.execute("SELECT COUNT(*) FROM help WHERE member_id=? AND created>?", (me["id"], month_ago)).fetchone()[0]
-            if n >= 1 and not me["is_admin"]:
-                raise ApiError(429, "Tune-up help is once a month. Message Matt if it's urgent.")
+            kind = "tuneup" if b.get("kind") == "tuneup" else "setup"
+            days, most = (30, 1) if kind == "tuneup" else (1, SETUP_HELP_PER_DAY)
+            n = con.execute("SELECT COUNT(*) FROM help WHERE member_id=? AND kind=? AND created>?",
+                            (me["id"], kind, now() - days * 86400)).fetchone()[0]
+            if n >= most and not me["is_admin"]:
+                raise ApiError(429, "Tune-ups are once a month. If something isn't working, pick \"Something isn't working\" instead."
+                               if kind == "tuneup" else "That's a lot of requests today. Add to one you already sent.")
             note = clean(b.get("note"), 1000)
             if not (note or log_text):
                 raise ApiError(400, "Tell us what's wrong or attach a log.")
             log_file = save_log(f"help-{me['id']}", log_text) if log_text else None
-            con.execute("INSERT INTO help(member_id,car_id,note,log_file,log_name,created) VALUES(?,?,?,?,?,?)",
-                        (me["id"], car_id, note, log_file, clean(b.get("log_name"), 80) or None, now()))
+            con.execute("INSERT INTO help(member_id,car_id,note,log_file,log_name,created,kind,staff_unread) VALUES(?,?,?,?,?,?,?,1)",
+                        (me["id"], car_id, note, log_file, clean(b.get("log_name"), 80) or None, now(), kind))
             con.commit()
+            mailer.send(SUPPORT_EMAIL, f"Garage support: {me['name']}",
+                        f"{me['name']} asked for help ({'tune-up' if kind == 'tuneup' else 'something is not working'}):\n\n{note or '(log only)'}\n\n"
+                        f"Answer on your Me tab: {PUBLIC_URL}/#me\n")
+            return self.send_json({"ok": True})
+
+        m = re.fullmatch(r"/help/(\d+)/reply", p)
+        if m and method == "POST":
+            x = con.execute("SELECT h.*, m.email FROM help h JOIN members m ON m.id=h.member_id WHERE h.id=?", (int(m.group(1)),)).fetchone()
+            if not x or (x["member_id"] != me["id"] and not me["is_admin"]):
+                raise ApiError(404, "Not found")
+            text = clean(self.json_body().get("text"), 2000)
+            if not text:
+                raise ApiError(400, "Type a reply first.")
+            if limited("reply", me["id"], 30, 3600):
+                raise ApiError(429, "Slow down a little and try again soon.")
+            staff = x["member_id"] != me["id"]
+            con.execute("INSERT INTO help_messages(help_id,staff,text,created) VALUES(?,?,?,?)", (x["id"], int(staff), text, now()))
+            con.execute("UPDATE help SET status=?, user_unread=?, staff_unread=? WHERE id=?",
+                        ("answered" if staff else "open", int(staff), int(not staff), x["id"]))
+            con.commit()
+            if staff:
+                mailer.send(x["email"], "Pit Brain Support answered you", f"{text}\n\nReply in the Garage: {PUBLIC_URL}/#me\n")
+            else:
+                mailer.send(SUPPORT_EMAIL, f"Garage support: {me['name']} replied", f"{text}\n\nAnswer on your Me tab: {PUBLIC_URL}/#me\n")
             return self.send_json({"ok": True})
 
         # --- admin (Matt) ---
@@ -1342,8 +1637,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({
                     "members": rows(con.execute("SELECT id,name,is_admin,founder_no,created FROM members ORDER BY id")),
                     "invites": rows(con.execute("SELECT code,name,is_admin,created FROM invites WHERE used_by IS NULL AND member_id IS NULL ORDER BY created DESC")),
-                    "help": rows(con.execute("""SELECT h.*, m.name driver, c.name car FROM help h
-                        JOIN members m ON m.id=h.member_id LEFT JOIN cars c ON c.id=h.car_id ORDER BY h.id DESC LIMIT 50""")),
+                    "help": with_messages(con, rows(con.execute("""SELECT h.*, m.name driver, c.name car FROM help h
+                        JOIN members m ON m.id=h.member_id LEFT JOIN cars c ON c.id=h.car_id ORDER BY h.id DESC LIMIT 50"""))),
+                    "backup2": json.loads((con.execute("SELECT value FROM settings WHERE key='backup2'").fetchone() or ["null"])[0]),
+                    "mail": {"on": mailer.enabled(), "alerts": bool(SUPPORT_EMAIL)},
                     "disk": {"free": disk_free(), "photos": folder_bytes(PHOTO_DIR),
                              "logs": folder_bytes(LOG_DIR), "db": os.path.getsize(DB_PATH),
                              "backups": folder_bytes(BACKUP_DIR), "data_dir": DATA},
@@ -1443,7 +1740,7 @@ class Handler(BaseHTTPRequestHandler):
                             os.remove(os.path.join(LOG_DIR, h["log_file"]))
                         except OSError:
                             pass
-                    con.execute("UPDATE help SET status='done', log_file=NULL WHERE id=?", (h["id"],))
+                    con.execute("UPDATE help SET status='done', log_file=NULL, staff_unread=0 WHERE id=?", (h["id"],))
                     con.commit()
                     return self.send_json({"ok": True})
 

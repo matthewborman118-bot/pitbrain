@@ -37,6 +37,10 @@ header.top .wrap{display:flex;align-items:center;justify-content:space-between;g
 .brand{display:flex;align-items:center;gap:9px;font-family:var(--head);font-weight:700;font-size:19px;letter-spacing:.04em;color:var(--text)}
 .brand span{color:var(--accent)}
 .brand img{display:block;height:34px;width:auto}
+.linkbtn{background:none;border:0;padding:6px 0;color:var(--accent);font-weight:600;font-size:13px}
+.help-in{margin:14px 0;text-align:center}
+.help-in summary{cursor:pointer;list-style:none;color:var(--accent);font-weight:600;font-size:14px;padding:12px}
+.help-in summary::-webkit-details-marker{display:none}
 .biglogo{display:flex;flex-direction:column;align-items:center;gap:8px;font-family:var(--head);font-weight:700;font-size:26px;letter-spacing:.32em;color:var(--accent)}
 .biglogo span{margin-right:-.32em}
 .backbtn{display:flex;align-items:center;gap:6px;color:var(--text);font-weight:600;font-size:15px;background:none;border:0;padding:6px 4px 6px 0}
@@ -442,8 +446,12 @@ function viewSignin(mode) {
     h("div", { class: "hero" },
       h("div", { class: "biglogo" }, h("img", { src: "/logo-under.svg", alt: "Pit Brain", width: 210, height: 207 }), h("span", {}, "GARAGE")),
       h("div", { style: "font-size:16px;color:var(--soft);line-height:1.5" }, "Your car's wheelies, drive time and records show up here by themselves. Share builds, chase the leaderboards and message other drivers.")),
-    box, h("div", { class: "small center" }, "You stay signed in on this phone.", h("br"), legalLinks())));
+    box, cantGetIn(), h("div", { class: "small center" }, "You stay signed in on this phone.", h("br"), legalLinks())));
 }
+const cantGetIn = () => h("details", { class: "help-in" }, h("summary", {}, "Can't get in?"),
+  h("div", { class: "small" }, EMAIL_ON ? "If you added your email, tap I already have an account and we'll send you a code. " : "",
+    "If you still have a phone or computer that's signed in, open Me there and tap Get a code. If not, email ",
+    h("a", { href: "mailto:pitbrain.rc@gmail.com?subject=I%20can't%20get%20into%20my%20Garage" }, "pitbrain.rc@gmail.com"), " with your driver name and your car's name."));
 const legalLinks = () => h("span", {}, h("a", { href: "/privacy" }, "Privacy"), " · ", h("a", { href: "/terms" }, "Terms"));
 // Type an email, get a 6-digit code, type the code. Used to sign in and to add an email to an account.
 function emailSteps(startPath, finishPath, label, done, hint) {
@@ -1448,16 +1456,49 @@ async function loadAdmin(box) {
     h("section", { class: "card" }, h("div", { class: "name" }, "Drivers"),
       ...d.members.map(m => {
         const fn = h("input", { value: m.founder_no || "", inputmode: "numeric", placeholder: "–", "aria-label": "Founder number for " + m.name, class: "input", style: "width:64px;min-height:38px;padding:0 8px" });
-        return h("div", { class: "row" }, userLink(m.id, avatar(m.name, m.id, "sm")), h("div", { class: "grow" }, h("div", { class: "name" }, m.name + (m.is_admin ? " (admin)" : "")), h("div", { class: "small" }, "joined " + ago(m.created))),
+        return h("div", { class: "row" }, userLink(m.id, avatar(m.name, m.id, "sm")), h("div", { class: "grow" }, h("div", { class: "name" }, m.name + (m.is_admin ? " (admin)" : "")), h("div", { class: "small" }, "joined " + ago(m.created) + (m.has_email ? "" : " · no email")),
+            m.id === ME.id ? null : h("button", { class: "linkbtn", onclick: () => letBackIn(m) }, "Let back in")),
           h("span", { class: "small" }, "#"), fn,
           h("button", { class: "btn sm ghost", onclick: async () => { try { await api("/admin/members/" + m.id, { method: "POST", json: { founder_no: fn.value } }); toast("Saved"); } catch (e) { toast(e.message); } } }, "Save"));
       })),
     h("section", { class: "card" }, h("div", { class: "name" }, "USB drive"),
       h("div", { class: "small", style: "font-size:13px;line-height:1.6" },
         "Free space: ", h("b", {}, gb(d.disk.free)), h("br", {}),
-        "Photos " + mb(d.disk.photos) + " · Logs " + mb(d.disk.logs) + " · Database " + mb(d.disk.db) + " · Backups " + mb(d.disk.backups), h("br", {}), backupLine(d.backup2)))].filter(Boolean));
+        "Photos " + mb(d.disk.photos) + " · Logs " + mb(d.disk.logs) + " · Database " + mb(d.disk.db) + " · Backups " + mb(d.disk.backups), h("br", {}), backupLine(d.backup2)),
+      d.mail.on ? h("button", { class: "btn sm ghost", style: "align-self:flex-start", onclick: async (e) => { const b = e.target; b.disabled = true; try { await api("/admin/mail-test", { method: "POST" }); toast("Sent. Check your inbox."); } catch (x) { toast(x.message); } b.disabled = false; } }, "Send me a test email")
+        : h("div", { class: "small" }, "Email is off, so drivers can only get back in with a code."),
+      d.mail.waiting ? h("button", { class: "btn sm", style: "align-self:flex-start", onclick: () => turnOnEmail(d.mail.from, box) }, "Turn on email") : null)].filter(Boolean));
 }
 
+function turnOnEmail(from, adminBox) {
+  sheet("Turn on email", (box, close) => {
+    if (location.protocol !== "https:") return box.append(h("div", { class: "sub" }, "Open the Garage from its https link first, so the password travels safely."));
+    const word = h("input", { type: "password", autocomplete: "off", placeholder: "16 letters" });
+    const go = h("button", { class: "btn wide", onclick: async () => {
+      go.disabled = true; go.textContent = "Checking with Google…";
+      try { await api("/admin/mail-password", { method: "POST", json: { password: word.value } }); close(); toast("Email is on. A test is in the " + from + " inbox."); await refreshMe(); loadAdmin(adminBox); }
+      catch (e) { toast(e.message); go.disabled = false; go.textContent = "Turn it on"; }
+    } }, "Turn it on");
+    box.append(h("div", { class: "sub", style: "margin:-6px 0 16px" }, "The Garage sends its codes from " + from + ". Signed in to that Google account, turn on 2-Step Verification, then make an app password at ",
+      h("a", { href: "https://myaccount.google.com/apppasswords", target: "_blank", rel: "noopener" }, "myaccount.google.com/apppasswords"), " and paste it here. It isn't your normal password."),
+      field("App password", word, "Kept in a private file on the Garage computer, never in the app or the backups."), go);
+  });
+}
+function letBackIn(m) {
+  sheet("Let " + m.name + " back in", (box) => {
+    const out = h("div", {});
+    const make = (signOut) => async () => {
+      try {
+        const r = await api("/admin/members/" + m.id + "/code", { method: "POST", json: { sign_out: signOut } });
+        out.replaceChildren(h("div", { class: "stat", style: "margin-bottom:14px" }, h("div", { class: "label" }, "Send them this code"), h("div", { class: "code" }, r.code),
+          h("div", { class: "small" }, "Works once, for 24 hours. Same account, nothing lost." + (signOut ? " Their old phones are signed out." : ""))));
+      } catch (e) { toast(e.message); }
+    };
+    box.append(h("div", { class: "sub", style: "margin:-6px 0 16px" }, "Make sure it's really them first. Call them, or check the name and email on their board order. Anything shown on their page proves nothing."), out,
+      h("button", { class: "btn wide", onclick: make(false) }, "Get a code for them"),
+      h("button", { class: "btn wide danger mt", onclick: make(true) }, "Phone lost? Sign it out + get a code"));
+  });
+}
 function backupLine(b) {
   const bad = (t) => h("b", { style: "color:var(--danger)" }, t);
   if (!b) return bad("Second backup isn't set up. If this drive dies, everything is lost.");

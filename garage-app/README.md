@@ -23,6 +23,7 @@ and keeps everything on the Pi's USB drive. No cloud, no monthly cost.
 - New drivers use a one-time Garage code (Me tab > Invite a driver), then add their email.
 - After that, or on a new phone, they sign in with a 6-digit code sent to that email.
 - "Get a code" on the Me tab signs in another device (works for 24 hours). On the Pi: `python3 ~/pit-garage/add-device-code.py Matt`.
+- Locked out with no email: the admin opens Me > Drivers > Let back in and sends them a one-time code.
 - Each phone has its own sign-in, so "Sign out" and "Sign out everywhere" really end it.
 - The first start prints Matt's admin code (also in `FIRST_INVITE.txt`).
 
@@ -30,7 +31,7 @@ and keeps everything on the Pi's USB drive. No cloud, no monthly cost.
 | Name | What it does |
 |---|---|
 | `GARAGE_PUBLIC_URL` | The address cars and emails use, e.g. `https://garage.example.com` |
-| `GARAGE_SMTP_HOST`, `_PORT`, `_USER`, `GARAGE_SMTP_PASS_FILE`, `GARAGE_MAIL_FROM` | Email. The password lives in its own file. Without these, email sign-in is hidden |
+| `GARAGE_SMTP_HOST`, `_PORT`, `_USER`, `GARAGE_SMTP_PASS_FILE`, `GARAGE_MAIL_FROM` | Email. The password lives in its own file. Without these, email sign-in is hidden. If only the password file is missing, the admin can turn email on from the Me tab |
 | `GARAGE_SUPPORT_EMAIL` | Gets an alert for each support request |
 | `GARAGE_PI_TOOLS=off` | Hides the Pi health card and files page (use this anywhere but Matt's Pi) |
 | `GARAGE_BACKUP2` | An existing folder on ANOTHER drive: daily copy of the database and photos |

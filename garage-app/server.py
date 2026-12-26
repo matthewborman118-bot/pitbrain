@@ -1831,7 +1831,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ApiError(403, "Admins only")
             if p == "/admin" and method == "GET":
                 return self.send_json({
-                    "members": rows(con.execute("SELECT id,name,is_admin,founder_no,created FROM members ORDER BY id")),
+                    "members": rows(con.execute("SELECT id,name,is_admin,founder_no,created,email IS NOT NULL AND email<>'' has_email FROM members ORDER BY id")),
                     "invites": rows(con.execute("SELECT code,name,is_admin,created FROM invites WHERE used_by IS NULL AND member_id IS NULL ORDER BY created DESC")),
                     "help": with_messages(con, rows(con.execute("""SELECT h.*, m.name driver, c.name car FROM help h
                         JOIN members m ON m.id=h.member_id LEFT JOIN cars c ON c.id=h.car_id ORDER BY h.id DESC LIMIT 50"""))),
@@ -1839,7 +1839,7 @@ class Handler(BaseHTTPRequestHandler):
                         LEFT JOIN members a ON a.id=r.about_id WHERE r.status='open' ORDER BY r.id DESC LIMIT 50""")),
                     "pi_tools": PI_TOOLS,
                     "backup2": json.loads((con.execute("SELECT value FROM settings WHERE key='backup2'").fetchone() or ["null"])[0]),
-                    "mail": {"on": mailer.enabled(), "alerts": bool(SUPPORT_EMAIL)},
+                    "mail": {"on": mailer.enabled(), "waiting": mailer.waiting(), "from": mailer.FROM, "alerts": bool(SUPPORT_EMAIL)},
                     "disk": {"free": disk_free(), "photos": folder_bytes(PHOTO_DIR),
                              "logs": folder_bytes(LOG_DIR), "db": os.path.getsize(DB_PATH),
                              "backups": folder_bytes(BACKUP_DIR), "data_dir": DATA},
@@ -1910,6 +1910,40 @@ class Handler(BaseHTTPRequestHandler):
                 con.execute("DELETE FROM medals WHERE member_id=? AND medal_id=?", (int(b.get("member_id") or 0), b.get("medal_id")))
                 con.execute("DELETE FROM posts WHERE member_id=? AND kind='medal' AND text=?", (int(b.get("member_id") or 0), b.get("medal_id")))
                 con.commit()
+                return self.send_json({"ok": True})
+            m = re.fullmatch(r"/admin/members/(\d+)/code", p)   # a driver who can't get in: a one-time code to send them
+            if m and method == "POST":
+                r = con.execute("SELECT id,name,is_admin,email FROM members WHERE id=?", (int(m.group(1)),)).fetchone()
+                if not r:
+                    raise ApiError(404, "Not found")
+                if self.json_body().get("sign_out"):   # lost or stolen phone
+                    end_session(con, "member_id=?", (r["id"],))
+                code = make_code()
+                con.execute("DELETE FROM invites WHERE member_id=? AND used_by IS NULL", (r["id"],))
+                con.execute("INSERT INTO invites(code,name,is_admin,created_by,created,member_id) VALUES(?,?,?,?,?,?)",
+                            (code, r["name"], r["is_admin"], me["id"], now(), r["id"]))
+                con.commit()
+                mailer.send(r["email"], "A new sign-in code was made for your Garage account",
+                            "Pit Brain support made a one-time code so you can get back into your account.\n\n"
+                            "If you didn't ask for this, answer this email.\n")
+                return self.send_json({"ok": True, "code": code})
+            if p == "/admin/mail-password" and method == "POST":
+                if not mailer.waiting():
+                    raise ApiError(400, "Email is already set up.")
+                word = re.sub(r"\s", "", str(self.json_body().get("password") or ""))
+                if not 8 <= len(word) <= 200:
+                    raise ApiError(400, "That doesn't look like an app password.")
+                problem = mailer.save_password(word)
+                if problem:
+                    raise ApiError(502, problem)
+                return self.send_json({"ok": True})
+            if p == "/admin/mail-test" and method == "POST":
+                to = me["email"] or mailer.FROM
+                if not mailer.enabled() or not to:
+                    raise ApiError(400, "Add your own email on this page first.")
+                problem = mailer.test(to)
+                if problem:
+                    raise ApiError(502, problem)
                 return self.send_json({"ok": True})
             m = re.fullmatch(r"/admin/members/(\d+)", p)
             if m and method == "POST":

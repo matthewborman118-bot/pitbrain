@@ -120,6 +120,40 @@ class Garage(unittest.TestCase):
         self.assertEqual((st, self.call("/me", cookie=new)[1]["name"]), (200, "Sam"))
         self.assertEqual(self.call("/email-login", {"email": "sam@x.test", "code": code})[0], 400, "a code works once")
 
+    def test_admin_lets_a_locked_out_driver_back_in(self):
+        ck = self.driver("Sam")
+        self.car(ck)
+        mid = self.call("/me", cookie=ck)[1]["id"]
+        self.assertEqual(self.call(f"/admin/members/{mid}/code", {}, ck)[0], 403)
+        first = self.call(f"/admin/members/{mid}/code", {}, self.admin)[1]["code"]
+        self.assertTrue(self.call("/me", cookie=ck)[1]["signed_in"], "the old phone stays in unless it was lost")
+        code = self.call(f"/admin/members/{mid}/code", {"sign_out": True}, self.admin)[1]["code"]
+        self.assertFalse(self.call("/me", cookie=ck)[1]["signed_in"])
+        self.assertEqual(self.call("/join", {"code": first})[0], 400, "only the newest code works")
+        me = self.call("/me", cookie=self.join(code))[1]
+        self.assertEqual((me["id"], len(me["cars"])), (mid, 1))
+
+    def test_admin_test_email(self):
+        self.assertEqual(self.call("/admin/mail-test", {}, self.admin)[0], 400)
+        self.add_email(self.admin, "matt@x.test")
+        self.assertEqual(self.call("/admin/mail-test", {}, self.admin)[0], 200)
+        self.assertIn("test", self.mails("matt@x.test", 2)[-1])
+        self.start(GARAGE_MAIL_OUTBOX="", GARAGE_SMTP_HOST="127.0.0.1", GARAGE_SMTP_PORT="1", GARAGE_MAIL_FROM="g@x.test")
+        self.assertEqual(self.call("/admin/mail-test", {}, self.admin)[0], 502)
+
+    def test_admin_turns_email_on(self):
+        pw = os.path.join(self.tmp, "pw")
+        smtp = dict(GARAGE_MAIL_OUTBOX="", GARAGE_SMTP_HOST="127.0.0.1", GARAGE_SMTP_PORT="1", GARAGE_SMTP_USER="g@x.test", GARAGE_SMTP_PASS_FILE=pw)
+        self.start(**smtp)
+        self.assertFalse(self.call("/me")[1]["email_on"])
+        self.assertTrue(self.call("/admin", cookie=self.admin)[1]["mail"]["waiting"])
+        self.assertEqual(self.call("/admin/mail-password", {"password": "abcd efgh ijkl mnop"}, self.driver("Sam"))[0], 403)
+        self.assertEqual(self.call("/admin/mail-password", {"password": "abcd efgh ijkl mnop"}, self.admin)[0], 502)
+        self.assertEqual(glob.glob(pw + "*"), [], "a password that doesn't work isn't kept")
+        with open(pw, "w") as f:
+            f.write("x")
+        self.assertTrue(self.call("/me")[1]["email_on"], "on without a restart")
+
     def test_email_code_burns_after_five_wrong_tries(self):
         self.add_email(self.driver("Sam"), "sam@x.test")
         self.call("/email-code", {"email": "sam@x.test"})

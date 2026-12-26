@@ -25,14 +25,35 @@ EMAIL_RE = re.compile(r"[^@\s,;<>\"]+@[^@\s,;<>\"]+\.[^@\s,;<>\".]{2,}")
 
 
 def enabled():
-    return bool(OUTBOX or (HOST and FROM))
+    return bool(OUTBOX or (HOST and FROM and (not PASS_FILE or os.path.exists(PASS_FILE))))
+
+
+def waiting():
+    """Everything is set except the password: the admin can type it in on the Me tab."""
+    return bool(HOST and FROM and PASS_FILE and not os.path.exists(PASS_FILE))
+
+
+def save_password(text):
+    """Keeps the password in its own private file, only if the mail account accepts it. Returns the problem, or None."""
+    part = PASS_FILE + ".new"
+    try:
+        fd = os.open(part, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+        problem = test(FROM, part)
+        if not problem:
+            os.replace(part, PASS_FILE)
+        return problem
+    finally:
+        if os.path.exists(part):
+            os.remove(part)
 
 
 def valid(addr):
     return len(addr) <= 254 and bool(EMAIL_RE.fullmatch(addr))
 
 
-def _deliver(to, subject, text):
+def _deliver(to, subject, text, pass_file=None):
     msg = EmailMessage()
     msg["From"] = f"Pit Brain Garage <{FROM or 'garage@localhost'}>"
     msg["To"] = to
@@ -48,9 +69,22 @@ def _deliver(to, subject, text):
     with smtplib.SMTP(HOST, PORT, timeout=20) as s:
         s.starttls(context=ssl.create_default_context())
         if USER:
-            with open(PASS_FILE, encoding="utf-8") as f:
+            with open(pass_file or PASS_FILE, encoding="utf-8") as f:
                 s.login(USER, f.read().strip())
         s.send_message(msg)
+
+
+def test(to, pass_file=None):
+    """Sends one email right now. Returns what went wrong in plain words, or None."""
+    try:
+        _deliver(to, "Your Garage can send email", "This is a test. Drivers can now get back in with their email.\n", pass_file)
+    except smtplib.SMTPAuthenticationError:
+        return "The mail account said no to the password. Make a new app password and try again."
+    except FileNotFoundError:
+        return "The password file isn't there yet."
+    except Exception as e:
+        print("email test failed:", type(e).__name__, file=sys.stderr, flush=True)
+        return "Couldn't reach the mail account (" + type(e).__name__ + ")."
 
 
 def send(to, subject, text):

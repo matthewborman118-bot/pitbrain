@@ -237,7 +237,7 @@ section{padding-block:clamp(56px,9vw,110px)}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:48px;align-items:start}
 .topview{margin:0 0 18px}.topview img{display:block;width:100%;max-width:440px;height:auto;filter:drop-shadow(0 18px 30px rgba(0,0,0,.6))}.topview figcaption{font-size:.85rem;color:var(--dim);margin-top:8px;max-width:440px}
 #case{background:radial-gradient(ellipse at 50% 60%,rgba(139,224,40,.08),transparent 60%),var(--bg)}
-.casegrid{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center;margin-top:10px}.casegrid figure{margin:0}.casegrid img{display:block;width:100%;height:auto;filter:drop-shadow(0 24px 36px rgba(0,0,0,.7))}.casegrid figcaption{font:700 .9rem var(--body);color:var(--muted);margin-top:8px;text-align:center}
+.casegrid{display:grid;grid-template-columns:1fr 1fr;gap:24px;align-items:center;margin-top:10px}.casegrid figure{margin:0}.casegrid img{display:block;width:100%;height:auto;border-radius:12px}.casegrid figcaption{font:700 .9rem var(--body);color:var(--muted);margin-top:8px;text-align:center}
 @media (max-width:720px){.casegrid{grid-template-columns:1fr}}
 .tablebox{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.97rem}
@@ -384,10 +384,10 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
 <section class="offer" id="claim">
   <div class="wrap">
     <div class="head">
-      <p class="eyebrow">First run · 5 boards</p>
+      <p class="eyebrow">First run · 3 boards for sale</p>
       <h2>Get in on board #003</h2>
-      <p>We're building just 5 boards first. #001 and #002 stay with our team for testing. #003, #004 and #005 go to three Founders. Everyone else can back the project and hold a place in line for the next run.</p>
-      <p class="note"><b>Where it stands today:</b> the Pro Stock board is designed but not built yet. The features on this page come from the earlier boards running in our own cars. We still have to move that software to the new board and add the per-cell battery reading, which is new. Founder boards ship only after all of it passes our testing.</p>
+      <p>We're opening 5 numbered boards first. #001 and #002 stay with our team for testing, and #003, #004 and #005 are for sale to three Founders. We may open more from this run, depending on how they test. Everyone else can back the project and hold a place in line.</p>
+      <p class="note"><b>Where it stands today:</b> the Pro Stock board is designed but not built yet. The features on this page come from the earlier boards running in our own cars. Reading each battery cell already works on 2S packs. We still have to move that software to the new board and test cell reading on 3S and 4S. Founder boards ship only after all of it passes our testing.</p>
     </div>
     <div class="offer-grid">
       <div>
@@ -414,7 +414,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
             <ul class="perks">
               <li>Helps pay for the first run</li>
               <li>Your place on the next-in-line list, kept in the order you joined</li>
-              <li>First chance to buy from the next run</li>
+              <li>First chance to buy when more boards open</li>
               <li>A donation doesn't buy a board and isn't refunded</li>
             </ul>
             <a class="btn ghost pay" id="pay-donate" href="#" target="_blank" rel="noopener">Donate</a>
@@ -472,7 +472,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
       <div class="tile">
         <div class="cells" aria-hidden="true"><i style="--f:86%"></i><i style="--f:84%"></i><i style="--f:85%"></i><i class="low" style="--f:30%"></i></div>
         <h3>Every cell, 2S–4S</h3>
-        <p>Reads each LiPo cell through the balance plug and warns before one gets hurt.</p>
+        <p>Reads each LiPo cell through the balance plug and warns before one gets hurt. Proven on 2S. We still have to test 3S and 4S.</p>
       </div>
       <div class="tile">
         <div class="icon c"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 17l5-1 6-8 4 1"/><circle cx="6" cy="18" r="2.5"/><circle cx="17" cy="11" r="2.5"/></svg></div>
@@ -708,7 +708,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
         <tr><th>Brain</th><td>ESP32-WROOM-32E Wi-Fi module</td></tr>
         <tr><th>Gyro</th><td>6-axis accelerometer and gyro</td></tr>
         <tr><th>Battery</th><td>2S, 3S or 4S LiPo. XT30 power in. The balance plug fits 4S directly, and 2S and 3S with an adapter</td></tr>
-        <tr><th>Cell sensing</th><td>Every cell, 16-bit reading</td></tr>
+        <tr><th>Cell sensing</th><td>Every cell, 16-bit reading. Proven on 2S. Still to be tested on 3S and 4S</td></tr>
         <tr><th>Radio side</th><td>Steering and throttle in and out, one 6-pin plug</td></tr>
         <tr><th>Lights</th><td>2 outputs, own power switch and fuse</td></tr>
         <tr><th>Also</th><td>USB-C, RGB status light, RESET and MODE buttons, plugs for a water sensor (optional), and for speed and add-on sensors later</td></tr>
@@ -739,13 +739,13 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
     <div class="head">
       <p class="eyebrow">Founder kit · included</p>
       <h2>A 3D-printed case, made for your car</h2>
-      <p class="sub">All three Founder boards come with a case we design and print in our shop, sized to your car and the new 3.00 × 1.97 in board. This is the one we built for Dan's car: tough black PETG with honeycomb walls, a hinged lid with pin locks, a clear window over the lights-on light, and soft TPU seals on the lid, the USB port and the wire hole.</p>
+      <p class="sub">All three Founder boards come with a case we design and print in our shop, sized to your car and the new 3.00 × 1.97 in board: tough black PETG with honeycomb walls, a hinged lid with pin locks, a clear window over the status light, and soft TPU seals on the lid, the USB port and the wire hole.</p>
     </div>
     <div class="casegrid">
-      <figure><img src="case-a.webp" width="1100" height="909" loading="lazy" alt="Black 3D-printed electronics case with honeycomb sides, hinged lid with engraved name and truck, round clear window and an orange rubber wire seal"><figcaption>Hinged lid with your own engraving and a clear light window</figcaption></figure>
-      <figure><img src="case-b.webp" width="1100" height="739" loading="lazy" alt="The same case from the other side showing two pin locks, an orange rubber USB cover and the orange wire seal"><figcaption>Pin locks, rubber USB cover and wire seal help keep splashes and dirt out</figcaption></figure>
+      <figure><img src="case-50-closed.webp" width="1600" height="1152" loading="lazy" alt="3D drawing of the black Pro Stock case, closed, with a Pit Brain logo, YOUR NAME and FOUNDER #003 engraved in the lid, a round clear window, honeycomb walls, two pin locks and blue seals"><figcaption>Your name in the lid, pin locks, and seals that help keep splashes and dirt out</figcaption></figure>
+      <figure><img src="case-50-open.webp" width="1600" height="1152" loading="lazy" alt="The same case with its lid open, showing the 3.00 by 1.97 inch Pro Stock board inside with its plugs along one wall"><figcaption>The Pro Stock board inside, drawn to scale</figcaption></figure>
     </div>
-    <p class="gallery-note">Shown: the case for Dan's car, built for our earlier board. Founder cases get the same build with a lid made for you. The seals help with splashes, but the case isn't waterproof.</p>
+    <p class="gallery-note">3D drawing, with the case drawn to scale around the new board. It hasn't been printed yet, and small details may change to fit your car. We already build this style of case for our own cars. The seals help with splashes, but the case isn't waterproof.</p>
   </div>
 </section>
 
@@ -753,8 +753,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
   <div class="wrap">
     <div class="head">
       <p class="eyebrow">The Founders wall</p>
-      <h2>Five boards, five names</h2>
-      <p>Every first-run board is numbered, and every number has a name.</p>
+      <h2>The first five numbers</h2>
+      <p>Two stay with our team. Three are open for Founders, and your name goes on yours.</p>
     </div>
     <ol class="plates">
       <li class="plate taken"><span class="no">#001</span><b>Matt Borman</b><span>Designer and builder. Keeps #001 for testing.</span></li>
@@ -771,9 +771,9 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
     <div class="head"><p class="eyebrow">How it works</p><h2>Small first run, then the line</h2></div>
     <ol class="steps">
       <li class="now"><h3>Founders and backers</h3><p>3 Founder spots open. Anyone can donate for a place in line.</p></li>
-      <li><h3>Order 5 boards</h3><p>Made and fully assembled at the factory.</p></li>
+      <li><h3>Order the boards</h3><p>Made and fully assembled at the factory.</p></li>
       <li><h3>Test hard</h3><p>Driven in our own cars. Founder boards ship only after they pass.</p></li>
-      <li><h3>Next run</h3><p>The line gets first chance to buy, in the order people joined.</p></li>
+      <li><h3>Open more boards</h3><p>If they test well. The line gets first chance to buy, in the order people joined.</p></li>
     </ol>
   </div>
 </section>
@@ -786,7 +786,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
         <li class="ok"><span class="d">Nov 28, 2026</span><b>First board design finished</b><span>2.40 × 2.40 in.</span></li>
         <li class="ok"><span class="d">Dec 25, 2026</span><b>Smaller board finished</b><span>Now 1.97 in front to back, with the car plugs along one edge. Every connection checked again.</span></li>
         <li class="cur"><span class="d">Now</span><b>Founder spots open</b><span>3 spots. Donations open for the line.</span></li>
-        <li><span class="d">Next</span><b>Order placed</b><span>5 boards, fully assembled.</span></li>
+        <li><span class="d">Next</span><b>Order placed</b><span>First run, fully assembled at the factory.</span></li>
         <li><span class="d">Later</span><b>Boards arrive</b><span>Photos posted here.</span></li>
         <li><span class="d">Later</span><b>Testing</b><span>Driven in our own cars, results posted.</span></li>
         <li><span class="d">Later</span><b>Founder boards ship</b><span>Numbered #003 to #005.</span></li>
@@ -802,7 +802,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
         <details><summary>Is it waterproof?</summary><p>No. The case seals help with splashes and dirt, but the board and case aren't waterproof, so keep it out of puddles and deep water. An optional water sensor, already working on our earlier boards, can warn you if water gets in the case. It isn't in the kit.</p></details>
         <details><summary>Does it measure real speed?</summary><p>Not yet. The speed on the phone page is an estimate from your throttle. The board has a plug for a wheel speed sensor, but we're still working on that part.</p></details>
         <details><summary>Can I turn the help off?</summary><p>Yes. Every feature has its own switch on the phone page, and your sticks pass straight through when everything is off.</p></details>
-        <details><summary>When will Founders get a board?</summary><p>After the 5 boards arrive and pass our testing, within 3 months of the board order. If we can't ship by then, you can choose a full refund.</p></details>
+        <details><summary>When will Founders get a board?</summary><p>After the boards arrive and pass our testing, within 3 months of the board order. If we can't ship by then, you can choose a full refund.</p></details>
         <details><summary>What if the boards fail testing?</summary><p>We fix the design and order again. Founders can wait for the fixed board or take a full refund.</p></details>
         <details><summary>Can I get a donation back?</summary><p>No. Donations are gifts that help pay for the first run, and they aren't tax deductible. They do keep your place in line.</p></details>
         <details><summary>What will the board cost later?</summary><p>We plan about $119. People in line hear the final price first.</p></details>
@@ -816,9 +816,9 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
     <div class="head"><p class="eyebrow">The fine print</p><h2 style="font-size:clamp(1.8rem,4vw,2.6rem)">Terms</h2></div>
     <ul class="terms">
       <li><b>Founder kit.</b> Board, 12 LEDs, a 3D-printed case and all the wiring you need: receiver harness, light wires and the adapters for your battery. After paying, email us your car, light spots and battery so we can build it to fit.</li>
-      <li><b>Founder spots.</b> 3 spots at $75, one per person, numbered #003 to #005 in the order paid. A Founder board ships only after it passes our testing. You get a full refund if the first run fails testing and you don't want to wait, or if we can't ship within 3 months of the board order.</li>
+      <li><b>Founder spots.</b> 3 spots at $75, one per person, numbered #003 to #005 in the order paid. These 3 are the only boards for sale right now. We may open more from this run after testing. A Founder board ships only after it passes our testing. You get a full refund if the first run fails testing and you don't want to wait, or if we can't ship within 3 months of the board order.</li>
       <li><b>Donations.</b> A donation is a gift to the project. It doesn't buy a board, it isn't refunded, and it isn't tax deductible. It keeps your place in line.</li>
-      <li><b>Place in line.</b> The list gets first chance to buy from the next run, in the order people joined. Buying is never required.</li>
+      <li><b>Place in line.</b> The list gets first chance to buy when more boards open, in the order people joined. Buying is never required.</li>
       <li><b>Safety.</b> This is hobby electronics for RC cars. It isn't waterproof. Follow LiPo battery safety, and use auto features only in a clear space.</li>
       <li><b>Payments.</b> Handled by Stripe. We never see your card number. We ship to US addresses only for now.</li>
       <li><b>Questions.</b> Email <span data-email>[business email]</span>.</li>
@@ -830,7 +830,7 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:10px 28px;justify-content:space-bet
 <section class="final">
   <div class="final-bg" role="img" aria-label="Orange number 3 race car glowing with blue underglow"></div>
   <div class="wrap">
-    <p class="eyebrow">Three spots. Five boards. One first run.</p>
+    <p class="eyebrow">Three Founder spots. First run.</p>
     <h2 style="margin-top:14px">Put a brain in your car</h2>
     <div class="ctas">
       <a class="btn pay-founder-dup" href="#claim">Claim a Founder spot</a>

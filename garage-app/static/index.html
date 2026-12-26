@@ -37,6 +37,7 @@ header.top .wrap{display:flex;align-items:center;justify-content:space-between;g
 .brand{display:flex;align-items:center;gap:9px;font-family:var(--head);font-weight:700;font-size:19px;letter-spacing:.04em;color:var(--text)}
 .brand span{color:var(--accent)}
 .brand img{display:block;height:34px;width:auto}
+.downbar{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:45;max-width:536px;margin:0 auto;display:flex;align-items:center;gap:12px;background:#33141f;border:1px solid var(--pink);border-radius:14px;padding:10px 12px;font-size:14px}
 .linkbtn{background:none;border:0;padding:6px 0;color:var(--accent);font-weight:600;font-size:13px}
 .help-in{margin:14px 0;text-align:center}
 .help-in summary{cursor:pointer;list-style:none;color:var(--accent);font-weight:600;font-size:14px;padding:12px}
@@ -275,14 +276,53 @@ const ICON = {
   more: I('<circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/>', 20, 2.4),
 };
 async function api(path, opts = {}) {
-  const o = { method: opts.method || "GET", headers: {}, credentials: "same-origin" };
+  const o = { method: opts.method || "GET", headers: { "ngrok-skip-browser-warning": "1" }, credentials: "same-origin" };
   if (opts.json !== undefined) { o.body = JSON.stringify(opts.json); o.headers["Content-Type"] = "application/json"; }
   if (opts.raw) { o.body = opts.raw; o.headers["Content-Type"] = "image/jpeg"; }
-  const r = await fetch("/api" + path, o);
-  let data = {};
-  try { data = await r.json(); } catch (e) {}
+  if (o.method === "GET" && AbortSignal.timeout) o.signal = AbortSignal.timeout(20000);
+  let r, data;
+  try { r = await fetch("/api" + path, o); data = await r.json(); }
+  catch (e) { reached(false); throw new Error("Can't reach the Garage right now."); } // no line, too slow, or not our answer
+  reached(true);
   if (!r.ok) throw new Error(data.error || "Couldn't reach the garage. Are you online?");
   return data;
+}
+// Runs, posts and messages always come fresh from the Garage. When it can't be reached, a bar says how old the screen is.
+let lastFresh = 0, downBar = null, retryTimer = null;
+function reached(ok) {
+  if (ok) {
+    lastFresh = Date.now();
+    if (downBar) { downBar.remove(); downBar = null; clearInterval(retryTimer); }
+    return;
+  }
+  if (downBar) return;
+  downBar = h("div", { class: "downbar", role: "alert" }, h("div", { class: "grow" }, h("b", {}, "Can't reach the Garage. "),
+    lastFresh ? "What you see is from " + new Date(lastFresh).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) + "." : "Still trying."),
+    h("button", { class: "btn sm", style: "white-space:nowrap", onclick: () => refresh() }, "Try again"));
+  document.body.append(downBar);
+  retryTimer = setInterval(() => { if (!resting()) refresh(); }, 30000);
+}
+// Loads this screen again without losing your place. Leaves it alone while you're typing or have something open.
+let refreshing = false;
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  try {
+    if (!ME) return await boot();
+    await refreshMe();
+    const busy = document.querySelector(".sheet-bg,.viewer") || [...document.querySelectorAll("#app textarea,#app input")].some(i => i === document.activeElement || (i.tagName === "TEXTAREA" && i.value));
+    if (busy || /^#chat/.test(location.hash)) return;
+    const y = scrollY;
+    document.body.style.minHeight = document.body.scrollHeight + "px";
+    route(); greet();
+    scrollTo(0, y);
+    setTimeout(() => { document.body.style.minHeight = ""; }, 3000);
+  } catch (e) {} finally { refreshing = false; }
+}
+let newVersion = false;
+function cameBack() {
+  if (newVersion && !document.querySelector(".sheet-bg") && ![...document.querySelectorAll("textarea")].some(t => t.value)) return location.reload();
+  if (Date.now() - lastFresh > 60000) refresh(); else pollUnread();
 }
 function toast(msg) {
   document.querySelectorAll(".toast").forEach(t => t.remove());
@@ -424,7 +464,8 @@ for (const ev of ["pointerdown", "keydown", "scroll", "visibilitychange"]) docum
   if (document.hidden) return;
   const slept = resting();
   lastTouch = Date.now();
-  if (slept) pollUnread();
+  if (ev === "visibilitychange") cameBack();
+  else if (slept) { const was = location.hash; setTimeout(() => { if (location.hash === was) cameBack(); }, 400); }
 }, { passive: true, capture: true });
 async function pollUnread() {
   if (!ME || resting()) return;
@@ -621,7 +662,9 @@ async function viewFeed() {
       h("div", { class: "sub ellipsis" }, x.leader.driver + " · " + x.leader.car), h("div", { class: "small" }, x.leader.when))));
   }).catch(() => {});
   try {
-    const d = await api("/feed?filter=" + feedFilter);
+    const early = feedFilter === "all" && earlyFeed;
+    earlyFeed = null;
+    const d = await (early || api("/feed?filter=" + feedFilter));
     if (!d.posts.length) {
       list.replaceChildren(ME.cars.length ? empty(ICON.feed, "Nothing here yet. New records show up by themselves after you drive.")
         : empty(ICON.car, "Add your car to get started.", h("a", { class: "btn", href: "#car" }, "Add my car")));
@@ -1525,9 +1568,10 @@ async function refreshMe() {
   if (ME) { UNREAD = d.unread || 0; SUPPORT = d.support || 0; NOTES = d.notes || 0; FACES = d.faces || {}; }
 }
 function route() {
-  if (!ME) return viewSignin();
+  if (!ME) { earlyFeed = null; return viewSignin(); }
   document.querySelectorAll(".sheet-bg,.viewer").forEach(s => s.remove());
   const [k, id] = location.hash.replace(/^#/, "").split("/");
+  if (k && k !== "feed") earlyFeed = null;
   if (k === "car") return viewCar(id);
   if (k === "ranks") return id === "boards" ? viewRanks() : viewMedals();
   if (k === "me") return viewMe();
@@ -1538,14 +1582,21 @@ function route() {
   if (k === "chat" && id) return viewChat(id);
   return viewFeed();
 }
+let earlyFeed = null; // asked for together with "who am I", so a slow line is only waited for once
 async function boot() {
+  if (!$app.children.length) $app.replaceChildren(h("header", { class: "top" }, h("div", { class: "wrap" }, h("div", { class: "brand" },
+    h("img", { src: "/logo-beside.svg", alt: "Pit Brain", height: 34, width: 109 }), h("span", {}, "GARAGE")))), h("div", { class: "wrap", "aria-label": "Getting the latest" }, skel(3, 170)));
+  if (/^(#feed)?$/.test(location.hash) && !location.pathname.startsWith("/join/")) { earlyFeed = api("/feed?filter=all"); earlyFeed.catch(() => {}); }
   try { await refreshMe(); } catch (e) {
-    $app.replaceChildren(h("div", { class: "signin" }, h("h2", {}, "Can't reach the garage"), h("div", { class: "sub" }, e.message),
-      h("button", { class: "btn", onclick: boot }, "Try again")));
+    earlyFeed = null;
+    $app.replaceChildren(h("div", { class: "signin" }, h("h2", {}, "Can't reach the garage"), h("div", { class: "sub" }, "Your runs and messages are safe. This page keeps trying and opens by itself as soon as it gets through.")));
     return;
   }
   if (ME && !location.hash) location.hash = ME.cars.length ? "#feed" : "#car";
   route();
+  greet();
+}
+function greet() {
   if (ME && ME.new_medals && ME.new_medals.length) setTimeout(() => celebrate(ME.new_medals), 600);
   if (ME && ME.synced && ME.synced.length) {
     const msg = ME.synced.map(x => x.n + (x.n === 1 ? " new run" : " new runs") + " from " + x.car).join(" · ");
@@ -1554,9 +1605,18 @@ async function boot() {
   }
 }
 window.addEventListener("hashchange", route);
-document.addEventListener("visibilitychange", pollUnread);
+window.addEventListener("online", () => refresh());
+window.addEventListener("pageshow", (e) => { if (e.persisted) cameBack(); });
 setInterval(pollUnread, 300000); // also checked every time the app is opened or shown again
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("serviceWorker" in navigator && isSecureContext) {
+  const opened = Date.now();
+  navigator.serviceWorker.addEventListener("message", (e) => { // the app itself was updated: switch now, or when they next come back to it
+    if (e.data !== "new-version") return;
+    if (Date.now() - opened < 15000 && lastTouch <= opened + 50) location.reload(); else newVersion = true;
+  });
+  navigator.serviceWorker.startMessages();
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
 boot();
 </script>
 </body>

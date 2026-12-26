@@ -417,8 +417,17 @@ function setSupport(n) {
   const p = document.getElementById("supportPill");
   if (p) { p.textContent = n > 9 ? "9+" : String(n); p.classList.toggle("hide", !n); }
 }
+// No traffic at all while the app is in the background, or after 10 minutes without a touch. The next touch wakes it.
+let lastTouch = Date.now();
+const resting = () => document.hidden || Date.now() - lastTouch > 600000;
+for (const ev of ["pointerdown", "keydown", "scroll", "visibilitychange"]) document.addEventListener(ev, () => {
+  if (document.hidden) return;
+  const slept = resting();
+  lastTouch = Date.now();
+  if (slept) pollUnread();
+}, { passive: true, capture: true });
 async function pollUnread() {
-  if (!ME || document.hidden) return;
+  if (!ME || resting()) return;
   try { const d = await api("/unread"); setUnread(d.unread); setSupport(d.support || 0); setNotes(d.notes || 0); } catch (e) {}
 }
 
@@ -919,7 +928,7 @@ async function connectCar(c) {
     let n = 0;
     const timer = setInterval(async () => {
       if (!box.isConnected) return clearInterval(timer);
-      if (document.hidden || (++n > 20 && n % 4)) return; // every 15 s for 5 minutes, then once a minute
+      if (resting() || (++n > 20 && n % 4)) return; // every 15 s for 5 minutes, then once a minute
       try {
         const r = await api("/cars/" + c.id);
         if (!r.car.last_sync) return;
@@ -1124,7 +1133,7 @@ async function viewChat(id) {
     if (location.hash !== hash) { clearInterval(chatTimer); return; }
     // every 8 s while people are talking, then every 30 s, then every 2 min
     const quiet = Date.now() - quietSince, every = quiet < 120000 ? 8000 : quiet < 600000 ? 30000 : 120000;
-    if (document.hidden || Date.now() - lastCheck < every - 500) return;
+    if (resting() || Date.now() - lastCheck < every - 500) return;
     lastCheck = Date.now();
     load(false).catch(() => {});
   }, 8000);
